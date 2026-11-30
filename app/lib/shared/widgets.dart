@@ -363,52 +363,87 @@ Future<String?> reasonDialog(
   String explanation = '',
   String button = 'Continue',
   int minimum = 5,
-}) async {
-  final input = TextEditingController();
+}) => showDialog<String>(
+  context: context,
+  builder: (_) => _ReasonDialog(
+    title: title,
+    explanation: explanation,
+    button: button,
+    minimum: minimum,
+  ),
+);
+
+class _ReasonDialog extends StatefulWidget {
+  final String title;
+  final String explanation;
+  final String button;
+  final int minimum;
+
+  const _ReasonDialog({
+    required this.title,
+    required this.explanation,
+    required this.button,
+    required this.minimum,
+  });
+
+  @override
+  State<_ReasonDialog> createState() => _ReasonDialogState();
+}
+
+class _ReasonDialogState extends State<_ReasonDialog> {
+  final TextEditingController input = TextEditingController();
   String? error;
-  final result = await showDialog<String>(
-    context: context,
-    builder: (context) => StatefulBuilder(
-      builder: (context, setState) => AlertDialog(
-        title: Text(title),
-        content: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              if (explanation.isNotEmpty) Text(explanation),
-              TextField(
-                controller: input,
-                maxLines: 4,
-                maxLength: 2000,
-                decoration: InputDecoration(
-                  labelText: 'Reason',
-                  errorText: error,
-                ),
-              ),
-            ],
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Back'),
-          ),
-          FilledButton(
-            onPressed: () {
-              if (input.text.trim().length < minimum) {
-                setState(() => error = 'Enter at least $minimum characters.');
-                return;
-              }
-              Navigator.pop(context, input.text.trim());
-            },
-            child: Text(button),
+
+  @override
+  void dispose() {
+    input.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: Text(widget.title),
+    content: SingleChildScrollView(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (widget.explanation.isNotEmpty) Text(widget.explanation),
+          TextField(
+            controller: input,
+            maxLines: 4,
+            maxLength: 2000,
+            decoration: InputDecoration(
+              labelText: 'Reason',
+              errorText: error,
+            ),
           ),
         ],
       ),
     ),
+    actions: [
+      TextButton(
+        onPressed: () {
+          FocusManager.instance.primaryFocus?.unfocus();
+          Navigator.pop(context);
+        },
+        child: const Text('Back'),
+      ),
+      FilledButton(
+        onPressed: () {
+          final text = input.text.trim();
+          if (text.length < widget.minimum) {
+            setState(
+              () => error = 'Enter at least ${widget.minimum} characters.',
+            );
+            return;
+          }
+          FocusManager.instance.primaryFocus?.unfocus();
+          Navigator.pop(context, text);
+        },
+        child: Text(widget.button),
+      ),
+    ],
   );
-  input.dispose();
-  return result;
 }
 
 Future<bool> confirmDialog(BuildContext context, String title, String detail) =>

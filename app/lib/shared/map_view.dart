@@ -216,9 +216,6 @@ class _PncMapState extends State<PncMap> {
       );
     } else {
       final dark = theme.brightness == Brightness.dark;
-      final tileUrl = dark
-          ? MapSettings.darkTileUrl
-          : MapSettings.lightTileUrl;
       final routePts = widget.route.map(_latLng).toList();
       final markers = <fmap.Marker>[
         for (final pin in widget.pins)
@@ -279,11 +276,20 @@ class _PncMapState extends State<PncMap> {
               ),
               children: [
                 fmap.TileLayer(
-                  urlTemplate: tileUrl,
-                  subdomains: MapSettings.tileSubdomains,
+                  urlTemplate: MapSettings.osmTileUrl,
                   userAgentPackageName: 'pk.parkncharge.app',
-                  retinaMode: false,
                   maxNativeZoom: 19,
+                  tileBuilder: dark
+                      ? (context, tileWidget, tile) => ColorFiltered(
+                            colorFilter: const ColorFilter.matrix(<double>[
+                              -0.88, 0, 0, 0, 232,
+                              0, -0.82, 0, 0, 234,
+                              0, 0, -0.68, 0, 245,
+                              0, 0, 0, 1, 0,
+                            ]),
+                            child: tileWidget,
+                          )
+                      : null,
                 ),
                 if (routePts.length > 1)
                   fmap.PolylineLayer(

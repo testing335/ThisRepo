@@ -244,6 +244,7 @@ class _BookingPageState extends State<BookingPage> {
 
           Widget action(String title, String command, {bool reason = false}) =>
               TaskButton(
+                key: ValueKey('booking-action-$command'),
                 label: title,
                 task: (requestId) async {
                   String? note;
@@ -258,7 +259,7 @@ class _BookingPageState extends State<BookingPage> {
                               ? 'This is a qualifying consumer cancellation. The accepted cancellation policy applies.'
                               : 'Explain the reason for the booking history.',
                     );
-                    if (note == null) return;
+                    if (note == null || !mounted) return;
                   }
                   await c.api.command(command, {
                     'id': widget.id,

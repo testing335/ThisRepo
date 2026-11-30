@@ -15,12 +15,8 @@ abstract final class MapSettings {
     defaultValue: 'https://routing.openstreetmap.de/routed-car/route/v1/driving',
   );
   static const userAgent = 'ParkNCharge/1.0 (pk.parkncharge.app)';
-  static const mapAttribution = '© OpenStreetMap · CARTO';
-  static const lightTileUrl =
-      'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}@2x.png';
-  static const darkTileUrl =
-      'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}@2x.png';
-  static const tileSubdomains = ['a', 'b', 'c', 'd'];
+  static const mapAttribution = '© OpenStreetMap contributors';
+  static const osmTileUrl = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
 
   static String get activeGoogleMapsKey {
     if (kIsWeb) {
