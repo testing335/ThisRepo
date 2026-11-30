@@ -1,11 +1,10 @@
 import 'dart:async';
 import 'dart:math' as math;
-import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
-import 'package:google_maps_flutter/google_maps_flutter.dart' as gmaps;
+import 'package:flutter_map/flutter_map.dart' as fmap;
+import 'package:latlong2/latlong.dart' as latlng;
 import 'package:url_launcher/url_launcher.dart';
 
 import '../core/l10n.dart';
@@ -91,8 +90,8 @@ class PncMap extends StatefulWidget {
 }
 
 class _PncMapState extends State<PncMap> {
-  gmaps.GoogleMapController? _controller;
-  final Map<String, gmaps.BitmapDescriptor> _iconCache = {};
+  final fmap.MapController _controller = fmap.MapController();
+  bool _mapReady = false;
   bool _failed = false;
   int _generation = 0;
   double _currentZoom = 13.5;
@@ -103,67 +102,25 @@ class _PncMapState extends State<PncMap> {
     _currentZoom = widget.zoom;
   }
 
-  gmaps.LatLng _latLng(GeoPoint p) => gmaps.LatLng(
+  latlng.LatLng _latLng(GeoPoint p) => latlng.LatLng(
     p.latitude.clamp(-85.05112878, 85.05112878).toDouble(),
     p.longitude,
   );
 
   @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    unawaited(_prepareMarkerBitmaps());
-  }
-
-  @override
   void didUpdateWidget(PncMap oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.pins != oldWidget.pins) {
-      unawaited(_prepareMarkerBitmaps());
-    }
-    if (_controller != null &&
+    if (_mapReady &&
         (widget.center != oldWidget.center ||
             widget.route != oldWidget.route)) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) unawaited(_fitCamera());
+        if (mounted) _fitCamera();
       });
     }
   }
 
-  String _iconKey(MapPin pin, Brightness brightness) =>
-      '${pin.kind.name}|${pin.serviceType}|${pin.badgeText}|${pin.selected}|${brightness.name}';
-
-  Future<void> _prepareMarkerBitmaps() async {
-    if (!mounted) return;
-    final scope = MapSurfaceScope.maybeOf(context);
-    if (scope?.useInteractivePreview == true ||
-        scope?.forceUnavailable == true ||
-        widget.forceUnavailable ||
-        !MapSettings.hasGoogleMapsKey) {
-      return;
-    }
-    final theme = Theme.of(context);
-    final accent = PncAccentTheme.of(context);
-    var updated = false;
-    for (final pin in widget.pins) {
-      final key = _iconKey(pin, theme.brightness);
-      if (_iconCache.containsKey(key)) continue;
-      final bytes = await _paintPointerMarkerBytes(
-        pin: pin,
-        colors: theme.colorScheme,
-        accent: accent,
-      );
-      if (!mounted) return;
-      _iconCache[key] = gmaps.BitmapDescriptor.bytes(bytes, imagePixelRatio: 2);
-      updated = true;
-    }
-    if (updated && mounted) setState(() {});
-  }
-
-  Future<void> _fitCamera() async {
-    final controller = _controller;
-    if (controller == null) return;
-    final reduceMotion =
-        mounted && MediaQuery.disableAnimationsOf(context);
+  void _fitCamera() {
+    if (!_mapReady) return;
     try {
       final points = <GeoPoint>[
         ...widget.route,
@@ -180,53 +137,46 @@ class _PncMapState extends State<PncMap> {
         }
         if ((maxLat - minLat).abs() < 0.0005 &&
             (maxLng - minLng).abs() < 0.0005) {
-          final update = gmaps.CameraUpdate.newLatLngZoom(
-            _latLng(points.first),
-            widget.zoom,
-          );
-          if (reduceMotion) {
-            await controller.moveCamera(update);
-          } else {
-            await controller.animateCamera(update);
-          }
+          _controller.move(_latLng(points.first), widget.zoom);
+          _currentZoom = widget.zoom;
           return;
         }
-        final bounds = gmaps.LatLngBounds(
-          southwest: gmaps.LatLng(minLat, minLng),
-          northeast: gmaps.LatLng(maxLat, maxLng),
+        final bounds = fmap.LatLngBounds(
+          latlng.LatLng(minLat, minLng),
+          latlng.LatLng(maxLat, maxLng),
         );
-        final update = gmaps.CameraUpdate.newLatLngBounds(bounds, 64);
-        if (reduceMotion) {
-          await controller.moveCamera(update);
-        } else {
-          await controller.animateCamera(update);
-        }
+        _controller.fitCamera(
+          fmap.CameraFit.bounds(
+            bounds: bounds,
+            padding: EdgeInsets.fromLTRB(
+              44 + widget.mapPadding.left,
+              44 + widget.mapPadding.top,
+              44 + widget.mapPadding.right,
+              44 + widget.mapPadding.bottom,
+            ),
+            maxZoom: 16.5,
+          ),
+        );
       } else {
-        final update = gmaps.CameraUpdate.newLatLngZoom(
-          _latLng(widget.center),
-          widget.zoom,
-        );
-        if (reduceMotion) {
-          await controller.moveCamera(update);
-        } else {
-          await controller.animateCamera(update);
-        }
+        _controller.move(_latLng(widget.center), widget.zoom);
+        _currentZoom = widget.zoom;
       }
     } catch (_) {
-      /* Preserve map interaction if bounds animation cannot complete immediately. */
+      /* Preserve map interaction if camera fit cannot complete immediately. */
     }
   }
 
   void _retryMap() {
     setState(() {
       _failed = false;
+      _mapReady = false;
       _generation++;
     });
   }
 
   @override
   void dispose() {
-    _controller?.dispose();
+    _controller.dispose();
     super.dispose();
   }
 
@@ -240,9 +190,7 @@ class _PncMapState extends State<PncMap> {
     final isUnavailable =
         widget.forceUnavailable ||
         (scope?.forceUnavailable ?? false) ||
-        _failed ||
-        (!(scope?.useInteractivePreview ?? false) &&
-            !MapSettings.hasGoogleMapsKey);
+        _failed;
     final usePreview =
         !isUnavailable && (scope?.useInteractivePreview ?? false);
 
@@ -267,83 +215,122 @@ class _PncMapState extends State<PncMap> {
         padding: widget.mapPadding,
       );
     } else {
-      final style = theme.brightness == Brightness.dark
-          ? MapSettings.googleMapStyleDark
-          : MapSettings.googleMapStyleLight;
-      final markers = <gmaps.Marker>{
-        for (final pin in widget.pins)
-          gmaps.Marker(
-            markerId: gmaps.MarkerId(pin.id),
-            position: _latLng(pin.point),
-            anchor: const Offset(0.5, 1.0),
-            zIndexInt: pin.selected ? 10 : (pin.kind == MapPinKind.spot ? 4 : 2),
-            icon:
-                _iconCache[_iconKey(pin, theme.brightness)] ??
-                gmaps.BitmapDescriptor.defaultMarkerWithHue(
-                  pin.selected
-                      ? gmaps.BitmapDescriptor.hueAzure
-                      : gmaps.BitmapDescriptor.hueBlue,
-                ),
-            infoWindow: gmaps.InfoWindow(title: pin.label),
-            onTap: pin.onTap,
-          ),
-      };
+      final dark = theme.brightness == Brightness.dark;
+      final tileUrl = dark
+          ? MapSettings.darkTileUrl
+          : MapSettings.lightTileUrl;
       final routePts = widget.route.map(_latLng).toList();
-      final polylines = <gmaps.Polyline>{
-        if (routePts.length > 1) ...[
-          gmaps.Polyline(
-            polylineId: const gmaps.PolylineId('pnc-route-glow'),
-            points: routePts,
-            color: colors.primary.withValues(alpha: 0.28),
-            width: 13,
-            zIndex: 1,
-            startCap: gmaps.Cap.roundCap,
-            endCap: gmaps.Cap.roundCap,
-            jointType: gmaps.JointType.round,
-          ),
-          gmaps.Polyline(
-            polylineId: const gmaps.PolylineId('pnc-route'),
-            points: routePts,
-            color: colors.primary,
-            width: 5,
-            zIndex: 2,
-            startCap: gmaps.Cap.roundCap,
-            endCap: gmaps.Cap.roundCap,
-            jointType: gmaps.JointType.round,
-          ),
-        ],
-      };
+      final markers = <fmap.Marker>[
+        for (final pin in widget.pins)
+          if (pin.kind == MapPinKind.spot)
+            fmap.Marker(
+              point: _latLng(pin.point),
+              width: 150,
+              height: 46,
+              alignment: Alignment.topCenter,
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.bottomCenter,
+                child: _PointerMarkerWidget(pin: pin),
+              ),
+            )
+          else
+            fmap.Marker(
+              point: _latLng(pin.point),
+              width: 34,
+              height: 34,
+              alignment: Alignment.center,
+              child: _RouteDotMarker(
+                isOrigin: pin.kind == MapPinKind.origin,
+                accent: accent,
+                colors: colors,
+              ),
+            ),
+      ];
 
       surface = Stack(
         children: [
-          gmaps.GoogleMap(
-            key: ValueKey('gmap-$_generation-${theme.brightness.name}'),
-            initialCameraPosition: gmaps.CameraPosition(
-              target: _latLng(widget.center),
-              zoom: widget.zoom,
+          ColoredBox(
+            color: dark ? PncPalette.darkCanvas : PncPalette.canvas,
+            child: fmap.FlutterMap(
+              key: ValueKey('fmap-$_generation-${theme.brightness.name}'),
+              mapController: _controller,
+              options: fmap.MapOptions(
+                initialCenter: _latLng(widget.center),
+                initialZoom: widget.zoom,
+                minZoom: 3,
+                maxZoom: 19,
+                interactionOptions: const fmap.InteractionOptions(
+                  flags: fmap.InteractiveFlag.all & ~fmap.InteractiveFlag.rotate,
+                ),
+                onMapReady: () {
+                  _mapReady = true;
+                  WidgetsBinding.instance.addPostFrameCallback((_) {
+                    if (mounted) _fitCamera();
+                  });
+                },
+                onPositionChanged: (camera, _) {
+                  _currentZoom = camera.zoom;
+                },
+                onTap: widget.onTap == null
+                    ? null
+                    : (_, pos) =>
+                        widget.onTap!(GeoPoint(pos.latitude, pos.longitude)),
+              ),
+              children: [
+                fmap.TileLayer(
+                  urlTemplate: tileUrl,
+                  subdomains: MapSettings.tileSubdomains,
+                  userAgentPackageName: 'pk.parkncharge.app',
+                  retinaMode: false,
+                  maxNativeZoom: 19,
+                ),
+                if (routePts.length > 1)
+                  fmap.PolylineLayer(
+                    polylines: [
+                      fmap.Polyline(
+                        points: routePts,
+                        color: colors.primary.withValues(alpha: 0.28),
+                        strokeWidth: 12,
+                      ),
+                      fmap.Polyline(
+                        points: routePts,
+                        color: colors.primary,
+                        strokeWidth: 4.5,
+                      ),
+                    ],
+                  ),
+                fmap.MarkerLayer(markers: markers),
+              ],
             ),
-            style: style,
-            markers: markers,
-            polylines: polylines,
-            padding: widget.mapPadding,
-            gestureRecognizers: <Factory<OneSequenceGestureRecognizer>>{
-              Factory<OneSequenceGestureRecognizer>(EagerGestureRecognizer.new),
-            },
-            compassEnabled: false,
-            mapToolbarEnabled: false,
-            zoomControlsEnabled: false,
-            myLocationButtonEnabled: false,
-            rotateGesturesEnabled: false,
-            tiltGesturesEnabled: false,
-            onCameraMove: (pos) => _currentZoom = pos.zoom,
-            onMapCreated: (controller) {
-              _controller = controller;
-              unawaited(_fitCamera());
-            },
-            onTap: widget.onTap == null
-                ? null
-                : (pos) => widget.onTap!(GeoPoint(pos.latitude, pos.longitude)),
           ),
+          // Attribution chip (bottom-left)
+          Positioned(
+            bottom: math.max(10.0, widget.mapPadding.bottom + 10),
+            left: 12,
+            child: GestureDetector(
+              onTap: () => openMapInformation(
+                context,
+                'https://www.openstreetmap.org/copyright',
+              ),
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                decoration: BoxDecoration(
+                  color: colors.surface.withValues(alpha: 0.88),
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: accent.hairline),
+                ),
+                child: Text(
+                  MapSettings.mapAttribution,
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    fontSize: 10,
+                    color: colors.onSurfaceVariant,
+                  ),
+                ),
+              ),
+            ),
+          ),
+          // Zoom & Recenter controls (bottom-right)
           Positioned(
             bottom: math.max(16.0, widget.mapPadding.bottom + 14),
             right: 14,
@@ -353,10 +340,10 @@ class _PncMapState extends State<PncMap> {
                   label: 'Zoom in',
                   icon: Icons.add_rounded,
                   action: () {
-                    final next = (_currentZoom + 1).clamp(3.0, 20.0);
-                    _controller?.animateCamera(
-                      gmaps.CameraUpdate.zoomTo(next),
-                    );
+                    if (!_mapReady) return;
+                    final next = (_currentZoom + 1).clamp(3.0, 19.0);
+                    _controller.move(_controller.camera.center, next);
+                    _currentZoom = next;
                   },
                 ),
                 const SizedBox(height: 6),
@@ -364,17 +351,17 @@ class _PncMapState extends State<PncMap> {
                   label: 'Zoom out',
                   icon: Icons.remove_rounded,
                   action: () {
-                    final next = (_currentZoom - 1).clamp(3.0, 20.0);
-                    _controller?.animateCamera(
-                      gmaps.CameraUpdate.zoomTo(next),
-                    );
+                    if (!_mapReady) return;
+                    final next = (_currentZoom - 1).clamp(3.0, 19.0);
+                    _controller.move(_controller.camera.center, next);
+                    _currentZoom = next;
                   },
                 ),
                 const SizedBox(height: 6),
                 _MapControl(
                   label: 'Fit route',
                   icon: Icons.my_location_rounded,
-                  action: () => unawaited(_fitCamera()),
+                  action: _fitCamera,
                 ),
               ],
             ),
@@ -401,6 +388,47 @@ class _PncMapState extends State<PncMap> {
 
     if (widget.height == null) return clipped;
     return SizedBox(height: widget.height, child: clipped);
+  }
+}
+
+class _RouteDotMarker extends StatelessWidget {
+  final bool isOrigin;
+  final PncAccentTheme accent;
+  final ColorScheme colors;
+  const _RouteDotMarker({
+    required this.isOrigin,
+    required this.accent,
+    required this.colors,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final fill = isOrigin ? colors.primary : accent.lime;
+    return Container(
+      width: 30,
+      height: 30,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        color: fill.withValues(alpha: 0.24),
+        shape: BoxShape.circle,
+      ),
+      child: Container(
+        width: 15,
+        height: 15,
+        decoration: BoxDecoration(
+          color: fill,
+          shape: BoxShape.circle,
+          border: Border.all(color: Colors.white, width: 2.5),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: 0.22),
+              blurRadius: 4,
+              offset: const Offset(0, 1),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 }
 
@@ -850,125 +878,6 @@ class _PointerTrianglePainter extends CustomPainter {
   @override
   bool shouldRepaint(covariant _PointerTrianglePainter old) =>
       old.fill != fill || old.stroke != stroke;
-}
-
-/// Paints a compact rounded marker with pointer into PNG bytes for native
-/// Google Maps rendering.
-Future<Uint8List> _paintPointerMarkerBytes({
-  required MapPin pin,
-  required ColorScheme colors,
-  required PncAccentTheme accent,
-}) async {
-  const scale = 2.0;
-  final recorder = ui.PictureRecorder();
-  final canvas = Canvas(recorder);
-  canvas.scale(scale);
-
-  if (pin.kind != MapPinKind.spot) {
-    const size = 34.0;
-    final isOrigin = pin.kind == MapPinKind.origin;
-    final fill = isOrigin ? PncPalette.mapBlueDot : accent.lime;
-    canvas.drawCircle(
-      const Offset(size / 2, size / 2),
-      15,
-      Paint()..color = fill.withValues(alpha: 0.24),
-    );
-    canvas.drawCircle(
-      const Offset(size / 2, size / 2),
-      9.5,
-      Paint()..color = fill,
-    );
-    canvas.drawCircle(
-      const Offset(size / 2, size / 2),
-      9.5,
-      Paint()
-        ..color = Colors.white
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 3,
-    );
-    final picture = recorder.endRecording();
-    final image = await picture.toImage((size * scale).ceil(), (size * scale).ceil());
-    final data = await image.toByteData(format: ui.ImageByteFormat.png);
-    image.dispose();
-    return data!.buffer.asUint8List();
-  }
-
-  final selected = pin.selected;
-  final dark = colors.brightness == Brightness.dark;
-  final bg = dark ? PncPalette.darkDeepTeal : PncPalette.forestTeal;
-  final fg = Colors.white;
-  final border = selected ? accent.lime : (dark ? colors.primary : Colors.white);
-  final prefix = switch (pin.serviceType) {
-    'charging' => 'EV',
-    'combined' => 'P+EV',
-    _ => 'P',
-  };
-  final displayText =
-      pin.badgeText.isEmpty ? prefix : '$prefix · ${pin.badgeText}';
-
-  final painter = TextPainter(
-    text: TextSpan(
-      text: displayText,
-      style: TextStyle(
-        color: fg,
-        fontSize: 12,
-        fontWeight: FontWeight.w700,
-        fontFamily: 'Inter',
-      ),
-    ),
-    textDirection: TextDirection.ltr,
-    maxLines: 1,
-  )..layout();
-
-  final pillW = math.max(58.0, painter.width + 24.0);
-  const pillH = 32.0;
-  const pointerH = 7.0;
-  const pad = 4.0;
-  final totalW = pillW + pad * 2;
-  final totalH = pillH + pointerH + pad * 2;
-
-  final rrect = RRect.fromRectAndRadius(
-    Rect.fromLTWH(pad, pad, pillW, pillH),
-    const Radius.circular(10),
-  );
-  canvas.drawRRect(
-    rrect.shift(const Offset(0, 2)),
-    Paint()
-      ..color = Colors.black.withValues(alpha: selected ? 0.24 : 0.14)
-      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 4),
-  );
-  canvas.drawRRect(rrect, Paint()..color = bg);
-  canvas.drawRRect(
-    rrect,
-    Paint()
-      ..color = border
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = selected ? 2.4 : 1.4,
-  );
-
-  final pointer = Path()
-    ..moveTo(totalW / 2 - 7, pad + pillH - 1)
-    ..lineTo(totalW / 2, pad + pillH + pointerH)
-    ..lineTo(totalW / 2 + 7, pad + pillH - 1)
-    ..close();
-  canvas.drawPath(pointer, Paint()..color = bg);
-
-  painter.paint(
-    canvas,
-    Offset(
-      pad + (pillW - painter.width) / 2,
-      pad + (pillH - painter.height) / 2,
-    ),
-  );
-
-  final picture = recorder.endRecording();
-  final image = await picture.toImage(
-    (totalW * scale).ceil(),
-    (totalH * scale).ceil(),
-  );
-  final data = await image.toByteData(format: ui.ImageByteFormat.png);
-  image.dispose();
-  return data!.buffer.asUint8List();
 }
 
 class _MapControl extends StatelessWidget {

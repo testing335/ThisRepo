@@ -63,6 +63,10 @@ jobs:
         working-directory: app
         run: flutter analyze --fatal-infos
 
+      - name: Run Flutter tests
+        working-directory: app
+        run: flutter test
+
       - name: Build Android Demo APK
         working-directory: app
         run: flutter build apk --debug --dart-define-from-file=config.ci.json
