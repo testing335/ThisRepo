@@ -1,0 +1,17 @@
+{
+  "approved": false,
+  "environment": "sandbox",
+  "document_sha256": "",
+  "authentication": "basic",
+  "url": "",
+  "request": {},
+  "response": {
+    "status": "",
+    "settled_values": [],
+    "reference": "",
+    "recipient_reference": "",
+    "amount": "",
+    "amount_unit": "minor",
+    "currency": ""
+  }
+}

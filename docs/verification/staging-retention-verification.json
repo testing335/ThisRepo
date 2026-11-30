@@ -1,0 +1,13 @@
+{
+  "date": "2026-10-10",
+  "project": "sconbubqesqqyggxaghn",
+  "migration": "protect_related_retention_evidence",
+  "scope": "Two retention predicates plus private helpers and indexes; no housekeeping executed on staging.",
+  "checks": {
+    "helper_exists": true,
+    "helper_private": true,
+    "indexes_present": true,
+    "unrelated_record_unheld": true,
+    "paymentAccountLogicUnchanged": true
+  }
+}

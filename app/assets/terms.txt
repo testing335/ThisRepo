@@ -1,0 +1,20 @@
+Park N Charge — Service terms
+Version: 2026-10-06
+
+Park N Charge connects consumers with verified providers of parking and time-based EV charging in the Lahore pilot. Provider verification and approval of each listing are separate. A listing describes its location, opening hours, physical capacity, vehicle suitability, connector and declared charging power. Charging power is supplied by the provider; the app does not measure energy, control a charger or promise a particular amount of energy.
+
+Use a verified email account and accurate vehicle information. Submit only identity, resource photographs and ownership or permission evidence that you are entitled to provide. Do not share another person’s private information without permission. Administrators review verification evidence for an audited purpose.
+
+Review the location, service interval, price, access information and accepted operational policy before requesting a booking. The server calculates the quote in PKR and retains its price and policy version. Quotes expire. Provider approval is required. Request expiry and whether pending requests hold capacity are shown in the accepted policy. Combined bookings reserve both required resources together.
+
+Confirm arrival, service progress and completion accurately. A service payment becomes due only after confirmed completion or an audited administrative resolution of a reported completion dispute. Pay using the supported configured JazzCash or Easypaisa service. Use your wallet’s own secure prompt for its PIN or OTP. A payment is successful only when verified against gateway evidence. If a payment is unconfirmed, check the same payment; do not submit another charge. Sandbox transactions are labelled and are not live transfers.
+
+Three consecutive qualifying consumer cancellations of confirmed bookings restrict new bookings. Provider cancellations, declined requests, expired requests and cancellations while awaiting provider approval do not count. Any fine amount comes from the policy accepted with the booking. An approved appeal or verified payment of the related fine clears that cancellation restriction. Other suspensions are independent. A completed service resets the consecutive strike meter but does not remove a fine or restriction that was already issued. Administrators may approve documented emergency exemptions when the accepted policy permits them.
+
+Providers receive a recorded gross earning, platform fee and net earning after verified service payment. The fee rate is authorised by the service owner or an administrator and retained with the booking. An earning is not proof of a bank transfer. Settlement is shown separately and requires verified evidence under the accepted merchant arrangement. Refunds and reversals preserve the original financial record and add the verified adjustment.
+
+One review is permitted for your own completed booking. Keep messages, contact arrangements and payments inside the app. Recognised phone numbers, email addresses, social handles and off-platform payment instructions are blocked. Report misleading listings, abusive messages, disputed completion or payment issues using the app. Administrators may restrict reported content and account privileges with a recorded reason. A report is reviewed; submitting it does not by itself reverse a payment or clear a restriction.
+
+You may request a copy of your data or close your account. Closure stops new activity and revokes access. Required transaction and investigation records can remain subject to the approved retention process. Read the privacy notice for details.
+
+The service owner must approve the operating entity, support contact, merchant arrangement, operational policy and these terms before a public release. This version is the implementation baseline and does not assert a legal jurisdiction, regulatory certification or a live merchant agreement that has not been approved. The app must not be publicly released with these owner fields unresolved.

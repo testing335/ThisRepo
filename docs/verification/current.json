@@ -1,0 +1,53 @@
+{
+  "as_of": "2026-10-29",
+  "latest_verified_build": {
+    "version": "1.0.0+5",
+    "run_id": 40280930290,
+    "url": "https://github.com/Musa-Ali-7/Park-N-Charge/actions/runs/40280930290",
+    "conclusion": "success",
+    "flutter_tests": 64,
+    "strict_analysis": "passed",
+    "android_debug": "passed",
+    "admin_web": "passed",
+    "database": "passed",
+    "rules": "passed",
+    "native_api_levels": [
+      29,
+      36
+    ],
+    "native_scope": "signed-out startup and account-screen smoke",
+    "raw_apk_sha256": "74e2f2fa1399257e359fc2d871898b1265db0ecceed1095dc1704f4aeb0175db",
+    "raw_apk_bytes": 184518609,
+    "package": "pk.parkncharge.app",
+    "minimum_sdk": 29,
+    "target_sdk": 36,
+    "tested_source_commit": "18c6568",
+    "tested_source_archive_sha256": "7390a80366d3ef328e983bced731ea6e4359ec53aa7a4ad594aa43861fe62683",
+    "remote_source_commit": "2481a6805ec353c42a8e1f5d123240a40138d102"
+  },
+  "current_source": {
+    "version": "1.0.0+5",
+    "scope": "map integration and domain/data/presentation refactor",
+    "flutter_verification": "passed CI 34; runtime source unchanged after verification",
+    "configuration_tests": 5,
+    "configuration_result": "passed locally",
+    "node_tests": 22,
+    "node_result": "passed locally",
+    "source_checks": "passed locally"
+  },
+  "staging_health": {
+    "checked_at": "2026-10-26T06:49:23Z",
+    "project": "park-n-charge-staging",
+    "status": "ACTIVE_HEALTHY after resuming the existing paused project",
+    "migrations": 4,
+    "active_edge_functions": 6,
+    "guarded_directions_context_present": true,
+    "anonymous_private_read_access": false,
+    "security_advisor": "Existing leaked-password-protection warning and 39 private-table RLS informational findings remain; no Auth or access settings changed."
+  },
+  "accepted_requirements": 0,
+  "visual_acceptance": "pending; current screenshot artifacts have not been retrieved for inspection",
+  "production_release": "blocked by remaining acceptance and external configuration",
+  "feature_audit": "docs/FEATURE_STATUS.md",
+  "repository_layout": "Expanded source folders; CI runs directly on checkout. CI 34 remains the last verified runtime baseline until the layout validation run completes."
+}

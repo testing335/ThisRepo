@@ -1,0 +1,1461 @@
+{
+  "as_of": "2026-10-29",
+  "accepted_requirements": 0,
+  "note": "Acceptance is end-to-end; passing a narrow Node check does not accept an FR/NFR. No full requirement acceptance has been demonstrated.",
+  "requirements": [
+    {
+      "id": "FR-01",
+      "module": "Accounts and profiles",
+      "title": "Consumer registration",
+      "statement": "The system shall let a new user create a consumer account using a name, email and password, verify the email, accept the current terms and privacy notice, and receive a unique account identifier.",
+      "acceptance": "A valid verified registration creates one consumer account. Invalid fields and duplicate email addresses produce clear errors; an unverified account cannot request a booking.",
+      "source": "Baseline R01 section 5.1; verification is derived",
+      "uc": "UC-01",
+      "test": "TC-01",
+      "priority": "Must",
+      "status": "Source present; acceptance pending",
+      "sources": [
+        "app/lib/features/auth.dart",
+        "database/schema.sql"
+      ],
+      "evidence_or_gap": "Registration, verification, duplicate email and consent on actual Auth."
+    },
+    {
+      "id": "FR-02",
+      "module": "Accounts and profiles",
+      "title": "Authentication and sessions",
+      "statement": "The system shall authenticate registered users, restore valid sessions, require reauthentication when a session expires or is revoked, and support explicit logout. All role privileges shall be checked by the backend.",
+      "acceptance": "Valid credentials open the authorised workspace. Invalid, expired, revoked and suspended sessions cannot perform protected writes, and logout clears local session credentials.",
+      "source": "Baseline R01 section 5.1",
+      "uc": "UC-01",
+      "test": "TC-01",
+      "priority": "Must",
+      "status": "Source present; acceptance pending",
+      "sources": [
+        "app/lib/features/auth.dart",
+        "app/lib/core/session.dart",
+        "database/helpers.sql"
+      ],
+      "evidence_or_gap": "Expired/revoked/suspended sessions, account-switch races and secure logout on device."
+    },
+    {
+      "id": "FR-03",
+      "module": "Accounts and profiles",
+      "title": "Password recovery",
+      "statement": "The system shall provide password recovery through a verified account channel using an expiring, single-use recovery link or code and shall confirm the resulting password change.",
+      "acceptance": "A valid recovery token changes the password once. Expired or reused tokens fail, and the recovery response does not reveal whether a particular email is registered.",
+      "source": "Derived from account access",
+      "uc": "UC-01",
+      "test": "TC-01",
+      "priority": "Must",
+      "status": "Source present; acceptance pending",
+      "sources": [
+        "app/lib/features/auth.dart",
+        "android-overlay/app/src/main/AndroidManifest.xml"
+      ],
+      "evidence_or_gap": "Real SMTP/deep-link recovery, expiry/reuse and nondisclosing response."
+    },
+    {
+      "id": "FR-04",
+      "module": "Accounts and profiles",
+      "title": "Profile management and public information",
+      "statement": "The system shall allow users to update their own permitted profile fields and maintain a separate public provider profile. Public profiles shall show approved display information and ratings while hiding direct contact details and verification evidence.",
+      "acceptance": "Own-profile changes persist. A consumer cannot modify another account or retrieve its email, phone number, identity documents or private payment destination.",
+      "source": "Baseline R01 sections 5.1 and 5.3",
+      "uc": "UC-01",
+      "test": "TC-02",
+      "priority": "Must",
+      "status": "Source present; acceptance pending",
+      "sources": [
+        "app/lib/features/account.dart",
+        "database/read_api.sql",
+        "database/mutate_api.sql"
+      ],
+      "evidence_or_gap": "Cross-user reads/edits and public-field disclosure matrix."
+    },
+    {
+      "id": "FR-05",
+      "module": "Accounts and profiles",
+      "title": "Role permissions and switching",
+      "statement": "The system shall retain consumer privileges when a provider application is approved and let an approved user switch between consumer and provider workspaces. Administrator privileges shall be assigned only by an authorised administrative process.",
+      "acceptance": "An approved provider can use both workspaces; a pending applicant cannot publish a listing. Changing client-side role values or editable profile metadata cannot grant privileges.",
+      "source": "Baseline R01 section 5.1",
+      "uc": "UC-02",
+      "test": "TC-02",
+      "priority": "Must",
+      "status": "Source present; acceptance pending",
+      "sources": [
+        "app/lib/features/shell.dart",
+        "database/helpers.sql",
+        "database/schema.sql"
+      ],
+      "evidence_or_gap": "All roles, forged metadata and server-only administrator provisioning."
+    },
+    {
+      "id": "FR-06",
+      "module": "Accounts and profiles",
+      "title": "Vehicle profiles",
+      "statement": "The system shall allow a consumer to manage vehicle profiles containing vehicle category and, where applicable, EV connector information needed to check parking suitability and charging compatibility.",
+      "acceptance": "Parking-only search works for a non-EV vehicle. Incompatible connectors and vehicle categories are identified before a charging or combined booking can be submitted.",
+      "source": "Derived R01 compatibility requirement",
+      "uc": "UC-04",
+      "test": "TC-05",
+      "priority": "Must",
+      "status": "Source present; acceptance pending",
+      "sources": [
+        "app/lib/features/account.dart",
+        "database/helpers.sql"
+      ],
+      "evidence_or_gap": "Parking/non-EV and incompatible vehicle/connector cases."
+    },
+    {
+      "id": "FR-07",
+      "module": "Accounts and profiles",
+      "title": "Appearance and notification preferences",
+      "statement": "The system shall provide light, dark and system-controlled appearance modes, persist the selected mode, and let the user manage optional notification preferences without hiding essential booking and financial records.",
+      "acceptance": "All consumer, provider and administrator views remain usable in both themes. A saved preference survives relaunch; disabling push still leaves the event in the in-app inbox.",
+      "source": "Baseline U01 dark mode; preferences are derived",
+      "uc": "UC-01",
+      "test": "TC-16",
+      "priority": "Must",
+      "status": "Source present; acceptance pending",
+      "sources": [
+        "app/lib/core/theme.dart",
+        "app/lib/features/account.dart",
+        "app/lib/features/push.dart"
+      ],
+      "evidence_or_gap": "Every screen/theme, persisted choice and real push opt-in/out/relaunch."
+    },
+    {
+      "id": "FR-08",
+      "module": "Accounts and profiles",
+      "title": "Account closure and data requests",
+      "statement": "The system shall let a user request account closure or access to their personal data. Closure shall stop new activity, revoke sessions and follow an approved retention process while preserving records required for unresolved bookings, payments and reports.",
+      "acceptance": "A closure request is acknowledged and tracked. Closed accounts cannot create new bookings; retained dispute evidence remains restricted and is not exposed in public profiles.",
+      "source": "Derived privacy and lifecycle requirement",
+      "uc": "UC-01",
+      "test": "TC-18",
+      "priority": "Must",
+      "status": "Partial; release blocked",
+      "sources": [
+        "app/lib/features/account.dart",
+        "backend/functions/account/index.ts",
+        "database/system_api.sql"
+      ],
+      "evidence_or_gap": "Closure revocation and held/exported evidence; general record-retention workflow incomplete."
+    },
+    {
+      "id": "FR-09",
+      "module": "Provider verification",
+      "title": "Provider application",
+      "statement": "The system shall allow a consumer to create and submit a provider application with identity information, resource photographs and proof of ownership or permission to offer the resource.",
+      "acceptance": "A complete application enters Submitted status with a timestamp. Missing required evidence prevents submission and no provider publishing privileges are granted at this stage.",
+      "source": "Baseline R01 section 5.2",
+      "uc": "UC-02",
+      "test": "TC-03",
+      "priority": "Must",
+      "status": "Source present; acceptance pending",
+      "sources": [
+        "app/lib/features/account.dart",
+        "database/mutate_api.sql"
+      ],
+      "evidence_or_gap": "Required evidence submission and missing-document denial."
+    },
+    {
+      "id": "FR-10",
+      "module": "Provider verification",
+      "title": "Private evidence uploads",
+      "statement": "The system shall accept permitted evidence files, validate their type and size, store them privately, and link each file to the correct application and uploader.",
+      "acceptance": "Accepted uploads appear only to the applicant and authorised reviewers. Invalid files and unauthorised download requests are rejected, including requests using copied object identifiers.",
+      "source": "Derived from provider verification",
+      "uc": "UC-02",
+      "test": "TC-03",
+      "priority": "Must",
+      "status": "Source present; acceptance pending",
+      "sources": [
+        "app/lib/shared/widgets.dart",
+        "backend/functions/files/index.ts",
+        "database/read_api.sql"
+      ],
+      "evidence_or_gap": "Private links, scanner integration, consent, size/magic checks and copied-ID denial."
+    },
+    {
+      "id": "FR-11",
+      "module": "Provider verification",
+      "title": "Administrative verification decision",
+      "statement": "The system shall let an administrator approve, reject or request changes to a provider application after examining identity, resource photographs and ownership or permission evidence. Every decision shall record the reviewer and reason.",
+      "acceptance": "Each allowed decision changes the application state, creates an audit record and informs the applicant. A consumer or provider cannot approve their own application.",
+      "source": "Baseline R01 sections 5.1 and 5.2",
+      "uc": "UC-02",
+      "test": "TC-03",
+      "priority": "Must",
+      "status": "Source present; acceptance pending",
+      "sources": [
+        "app/lib/features/admin.dart",
+        "database/mutate_api.sql"
+      ],
+      "evidence_or_gap": "Independent decision, MFA, audit and no self-approval."
+    },
+    {
+      "id": "FR-12",
+      "module": "Provider verification",
+      "title": "Application tracking and resubmission",
+      "statement": "The system shall show the applicant their current application status and review feedback and allow revised evidence to be resubmitted without deleting earlier review history.",
+      "acceptance": "The applicant sees the recorded reason and can submit a corrected revision. The reviewer can inspect both revisions and the latest status is consistent across devices.",
+      "source": "Derived from provider verification",
+      "uc": "UC-02",
+      "test": "TC-03",
+      "priority": "Must",
+      "status": "Source present; acceptance pending",
+      "sources": [
+        "app/lib/features/account.dart",
+        "app/lib/features/admin.dart",
+        "database/schema.sql"
+      ],
+      "evidence_or_gap": "Repeated correction/review and retained revision/evidence history."
+    },
+    {
+      "id": "FR-13",
+      "module": "Provider verification",
+      "title": "Approved provider privileges",
+      "statement": "The system shall enable listing creation, submission and reservation management only for approved providers. Provider approval alone shall not publish or approve an individual listing.",
+      "acceptance": "An approved provider can submit a listing for review. An unapproved provider receives an authorisation error, and an unreviewed listing remains absent from consumer search.",
+      "source": "Baseline R01 sections 5.1 and 5.2",
+      "uc": "UC-02, UC-03",
+      "test": "TC-03, TC-04",
+      "priority": "Must",
+      "status": "Source present; acceptance pending",
+      "sources": [
+        "app/lib/features/provider.dart",
+        "database/helpers.sql"
+      ],
+      "evidence_or_gap": "Unapproved provider denial and separate listing approval."
+    },
+    {
+      "id": "FR-14",
+      "module": "Provider verification",
+      "title": "Suspension and reverification",
+      "statement": "The system shall let an administrator suspend provider privileges or request reverification with a recorded reason. Suspended providers shall not receive new bookings, while existing bookings and financial obligations remain visible for controlled resolution.",
+      "acceptance": "Suspension removes affected listings from new-booking discovery and blocks new approvals. It does not delete booking history or silently cancel, complete or settle existing reservations.",
+      "source": "Derived administrative control",
+      "uc": "UC-11",
+      "test": "TC-17",
+      "priority": "Must",
+      "status": "Source present; acceptance pending",
+      "sources": [
+        "app/lib/features/account.dart",
+        "database/helpers.sql",
+        "database/mutate_api.sql"
+      ],
+      "evidence_or_gap": "Suspension discovery/approval denial while existing reservation/history remains accessible."
+    },
+    {
+      "id": "FR-15",
+      "module": "Listings and availability",
+      "title": "Three listing types",
+      "statement": "The system shall let an approved provider create parking-only, charging-only and combined listings, each associated with resources they are permitted to offer.",
+      "acceptance": "Each type can be saved as a draft and submitted. Charging fields are required for charging and combined listings and are not incorrectly required for parking-only listings.",
+      "source": "Baseline R01 sections 1 and 5.1",
+      "uc": "UC-03",
+      "test": "TC-04",
+      "priority": "Must",
+      "status": "Source present; acceptance pending",
+      "sources": [
+        "app/lib/features/provider.dart",
+        "database/mutate_api.sql"
+      ],
+      "evidence_or_gap": "Draft/submission for parking, charging and combined types."
+    },
+    {
+      "id": "FR-16",
+      "module": "Listings and availability",
+      "title": "Listing details and resource capacity",
+      "statement": "The system shall record listing title, description, coordinates, address, photographs, vehicle suitability, access instructions, resource units and capacity. Charging listings shall also record declared connector type and power information.",
+      "acceptance": "A listing cannot be submitted with missing mandatory details, invalid coordinates or non-positive capacity. Combined listings identify both the parking and charging resources they consume.",
+      "source": "Baseline R01 sections 5.1 and 5.2; resource model is derived",
+      "uc": "UC-03",
+      "test": "TC-04",
+      "priority": "Must",
+      "status": "Source present; acceptance pending",
+      "sources": [
+        "app/lib/features/provider.dart",
+        "database/schema.sql",
+        "database/mutate_api.sql"
+      ],
+      "evidence_or_gap": "Positive capacity/power, all required fields and both combined resources."
+    },
+    {
+      "id": "FR-17",
+      "module": "Listings and availability",
+      "title": "Time-based prices",
+      "statement": "The system shall let the provider set a PKR price and a supported time-slot or time-rate basis and show the resulting total before a booking request. Price versions shall be stored; the baseline shall not calculate charges from measured electricity consumption.",
+      "acceptance": "The same approved price basis produces the same quote on client and server. Negative prices fail validation, and a booked quote retains its original price version after a listing price changes.",
+      "source": "Baseline R01 pricing; R02 section 5.4",
+      "uc": "UC-03, UC-05",
+      "test": "TC-04, TC-06",
+      "priority": "Must",
+      "status": "Source present; acceptance pending",
+      "sources": [
+        "app/lib/features/provider.dart",
+        "database/mutate_api.sql",
+        "backend/functions/_shared/domain.js"
+      ],
+      "evidence_or_gap": "Node exact arithmetic and PostgreSQL price/quote/version-preservation regressions pass; complete live price-change acceptance remains pending."
+    },
+    {
+      "id": "FR-18",
+      "module": "Listings and availability",
+      "title": "Availability schedules and blackouts",
+      "statement": "The system shall let providers define opening periods, bookable intervals and unavailable periods for each resource. The backend shall reject schedules or requests outside valid availability and shall protect already reserved intervals.",
+      "acceptance": "Blackouts stop new requests for the affected interval. Editing availability cannot create an overlap with a confirmed reservation or silently invalidate an existing booking.",
+      "source": "Baseline R01 section 5.1",
+      "uc": "UC-03, UC-05",
+      "test": "TC-04, TC-07",
+      "priority": "Must",
+      "status": "Source present; acceptance pending",
+      "sources": [
+        "app/lib/features/provider.dart",
+        "database/helpers.sql",
+        "database/mutate_api.sql"
+      ],
+      "evidence_or_gap": "Midnight/break/blackout intervals and edits with confirmed claims."
+    },
+    {
+      "id": "FR-19",
+      "module": "Listings and availability",
+      "title": "Listing review",
+      "statement": "The system shall let a provider submit a listing for administrator review and let an administrator approve, reject or request changes with a reason and an audit trail.",
+      "acceptance": "A submitted listing stays private to its owner and reviewers until approved. The provider receives the review result, and a rejected listing can be corrected and resubmitted.",
+      "source": "Baseline R01 administrator verification",
+      "uc": "UC-03",
+      "test": "TC-04",
+      "priority": "Must",
+      "status": "Source present; acceptance pending",
+      "sources": [
+        "app/lib/features/admin.dart",
+        "database/mutate_api.sql"
+      ],
+      "evidence_or_gap": "Full listing review/revision/publication journey."
+    },
+    {
+      "id": "FR-20",
+      "module": "Listings and availability",
+      "title": "Publication eligibility",
+      "statement": "The system shall expose a listing for new bookings only when its provider is approved, its listing revision is approved, it is active, and its requested resources are available under the current booking policy.",
+      "acceptance": "Unapproved, suspended, paused and archived listings do not appear as bookable results, and direct API requests cannot bypass these publication conditions.",
+      "source": "Baseline R01 sections 5.1 and 5.2",
+      "uc": "UC-03, UC-04",
+      "test": "TC-04, TC-05",
+      "priority": "Must",
+      "status": "Source present; acceptance pending",
+      "sources": [
+        "database/helpers.sql",
+        "database/read_api.sql",
+        "database/mutate_api.sql"
+      ],
+      "evidence_or_gap": "Discovery and direct API denial for every unavailable eligibility state."
+    },
+    {
+      "id": "FR-21",
+      "module": "Listings and availability",
+      "title": "Listing changes and booked terms",
+      "statement": "The system shall let providers edit their own listings, record revisions and preserve the listing details, price and policy snapshot attached to existing bookings. Material changes to location, ownership or resource specifications shall require review before publication.",
+      "acceptance": "A critical change produces a reviewable revision. Previously confirmed bookings retain their original terms and do not inherit a new price or resource without a controlled resolution.",
+      "source": "Derived from verified listings and booking integrity",
+      "uc": "UC-03",
+      "test": "TC-04, TC-06",
+      "priority": "Must",
+      "status": "Source present; acceptance pending",
+      "sources": [
+        "app/lib/features/provider.dart",
+        "database/schema.sql",
+        "database/mutate_api.sql"
+      ],
+      "evidence_or_gap": "Material revisions and unchanged historical booking snapshots."
+    },
+    {
+      "id": "FR-22",
+      "module": "Listings and availability",
+      "title": "Pause and archive listings",
+      "statement": "The system shall let the owner pause or archive a listing to stop new booking requests while preserving historical details, existing reservations and unsettled financial records.",
+      "acceptance": "A paused listing disappears from new-booking search. Its owner and booked consumers can still access their reservation records and receive any required cancellation or resolution notice.",
+      "source": "Derived from provider availability control",
+      "uc": "UC-03",
+      "test": "TC-04",
+      "priority": "Must",
+      "status": "Source present; acceptance pending",
+      "sources": [
+        "app/lib/features/provider.dart",
+        "database/mutate_api.sql",
+        "database/read_api.sql"
+      ],
+      "evidence_or_gap": "Pause/archive hides new discovery but preserves participant booking access."
+    },
+    {
+      "id": "FR-23",
+      "module": "Search and navigation",
+      "title": "Map discovery and manual location",
+      "statement": "The system shall show approved parking and charging listings on an in-app map and in a list, request location permission when needed, and provide manual area or destination search when GPS is unavailable or permission is denied.",
+      "acceptance": "A user can discover listings with GPS enabled and can perform the same search using a manually entered Lahore location without granting GPS access.",
+      "source": "Baseline R01 location and navigation",
+      "uc": "UC-04",
+      "test": "TC-05",
+      "priority": "Must",
+      "status": "Source present; acceptance pending",
+      "sources": [
+        "app/lib/features/explore.dart",
+        "app/lib/features/location_picker.dart",
+        "app/lib/shared/map_view.dart",
+        "app/lib/data/location_service.dart",
+        "database/read_api.sql"
+      ],
+      "evidence_or_gap": "CI 34 passed map-pin, denied-GPS/manual-selection and 200% text regressions for +5. Live physical-device tiles/location acceptance remains pending."
+    },
+    {
+      "id": "FR-24",
+      "module": "Search and navigation",
+      "title": "Search filters",
+      "statement": "The system shall filter listings by service type, selected interval, location or radius, price, vehicle suitability and charging connector compatibility where relevant.",
+      "acceptance": "A prepared dataset returns only listings that satisfy every selected filter. Removing a filter updates results and the server rechecks availability during booking submission.",
+      "source": "Baseline R01 consumer discovery; filter details are derived",
+      "uc": "UC-04",
+      "test": "TC-05",
+      "priority": "Must",
+      "status": "Source present; acceptance pending",
+      "sources": [
+        "app/lib/features/explore.dart",
+        "database/read_api.sql"
+      ],
+      "evidence_or_gap": "Prepared dataset proving each combined filter and interval availability."
+    },
+    {
+      "id": "FR-25",
+      "module": "Search and navigation",
+      "title": "Distance and result ordering",
+      "statement": "The system shall show distance estimates and support distance or price ordering with paginated results. It shall distinguish estimated geographic distance from a road route estimate and shall not describe scheduled availability as live charger telemetry.",
+      "acceptance": "Sorting and pagination are stable for the test dataset. A geographic estimate is labelled correctly, and a listing cannot claim measured live charger status without an authorised future integration.",
+      "source": "Baseline R01 location requirement; presentation is derived",
+      "uc": "UC-04",
+      "test": "TC-05",
+      "priority": "Must",
+      "status": "Source present; acceptance pending",
+      "sources": [
+        "app/lib/features/explore.dart",
+        "database/read_api.sql"
+      ],
+      "evidence_or_gap": "Stable sort/page boundaries and accurately labelled geographic distance."
+    },
+    {
+      "id": "FR-26",
+      "module": "Search and navigation",
+      "title": "Listing and provider details",
+      "statement": "The system shall show approved listing details, price basis, available slots, suitability, access information and the provider public profile with published average rating and review count before a booking request.",
+      "acceptance": "The detail view and booking quote use the approved listing revision. Private contact information and verification evidence remain hidden, while unavailable slots cannot be submitted.",
+      "source": "Baseline R01 sections 5.1 and 5.2",
+      "uc": "UC-04",
+      "test": "TC-05",
+      "priority": "Must",
+      "status": "Source present; acceptance pending",
+      "sources": [
+        "app/lib/features/explore.dart",
+        "database/helpers.sql",
+        "database/read_api.sql"
+      ],
+      "evidence_or_gap": "Approved-revision detail, public provider data and unavailable-slot denial."
+    },
+    {
+      "id": "FR-27",
+      "module": "Search and navigation",
+      "title": "In-app directions and saved listings",
+      "statement": "The system shall provide in-app directions to an authorised booking destination and show route-unavailable errors without losing the booking. It should also allow consumers to save and remove favourite listings.",
+      "acceptance": "A confirmed booking opens directions to its recorded destination. A route failure leaves the address and booking details available. A saved listing persists and an archived favourite is shown as unavailable.",
+      "source": "Baseline R01 navigation; saved listings from design scope",
+      "uc": "UC-04",
+      "test": "TC-05",
+      "priority": "Must for directions; Should for favourites",
+      "status": "Source present; acceptance pending",
+      "sources": [
+        "app/lib/features/navigation.dart",
+        "app/lib/data/directions_repository.dart",
+        "app/lib/core/directions.dart",
+        "app/lib/shared/map_view.dart",
+        "database/read_api.sql"
+      ],
+      "evidence_or_gap": "Directions reauthorize the recorded booking destination before bounded OSRM transport; route failures preserve the address. Authorization, route validation and manual-origin failure regressions are included. Live-device and approved production routing acceptance remain pending."
+    },
+    {
+      "id": "FR-28",
+      "module": "Bookings and cancellation controls",
+      "title": "Booking request and quote",
+      "statement": "The system shall let an eligible consumer request a future interval for an approved listing, validate availability and compatibility, record the accepted quote and terms, and create a unique Pending booking request.",
+      "acceptance": "Invalid dates, incompatible resources, self-booking, suspended accounts and active booking restrictions are rejected. A valid request shows Pending status and does not show an approved booking or paid receipt.",
+      "source": "Baseline R01 consumer bookings; validation is derived",
+      "uc": "UC-05",
+      "test": "TC-06",
+      "priority": "Must",
+      "status": "Source present; acceptance pending",
+      "sources": [
+        "app/lib/features/booking_request.dart",
+        "app/lib/features/explore.dart",
+        "database/mutate_api.sql"
+      ],
+      "evidence_or_gap": "CI 34 passed all 64 Flutter tests including quote ID, consent, expiry, duplicate-tap and exact one-hour regressions, plus isolated database checks. Complete authenticated acceptance remains pending."
+    },
+    {
+      "id": "FR-29",
+      "module": "Bookings and cancellation controls",
+      "title": "Provider approval and conflict prevention",
+      "statement": "The system shall let the listing owner approve an eligible pending request and atomically reserve every required resource. Confirmation shall fail if the interval is no longer available, the request has expired or the resource capacity would be exceeded.",
+      "acceptance": "For a resource with capacity one, concurrent overlapping approvals produce at most one confirmation. Combined bookings reserve both linked resource units in the same transaction.",
+      "source": "Baseline R01 provider approvals and conflict objective",
+      "uc": "UC-05",
+      "test": "TC-07",
+      "priority": "Must",
+      "status": "Source present; acceptance pending",
+      "sources": [
+        "app/lib/features/bookings.dart",
+        "database/helpers.sql",
+        "database/mutate_api.sql"
+      ],
+      "evidence_or_gap": "CI 34 database job passed real isolated 30-way conflicting booking scenarios with capacity/combined claims and approval replay checks. Full authenticated provider acceptance remains pending."
+    },
+    {
+      "id": "FR-30",
+      "module": "Bookings and cancellation controls",
+      "title": "Decline and request expiry",
+      "statement": "The system shall let the owner decline a pending request and shall expire requests at a displayed, configured deadline. Decline or expiry shall release any temporary hold and notify both parties.",
+      "acceptance": "A declined or expired request cannot subsequently be confirmed, does not generate a service-payment invoice and does not increase the consumer cancellation-strike meter.",
+      "source": "Derived from provider approval flow; policy D02",
+      "uc": "UC-05",
+      "test": "TC-08",
+      "priority": "Must",
+      "status": "Source present; acceptance pending",
+      "sources": [
+        "app/lib/features/bookings.dart",
+        "database/system_api.sql",
+        "database/mutate_api.sql"
+      ],
+      "evidence_or_gap": "Expired/declined denial and no premature invoice/strike."
+    },
+    {
+      "id": "FR-31",
+      "module": "Bookings and cancellation controls",
+      "title": "Booking details and history",
+      "statement": "The system shall show consumers and providers their authorised upcoming, active and historical bookings, including identifiers, recorded terms, state, dates, payment status and a chronological event history.",
+      "acceptance": "Each party sees only bookings in which they participate. Reopening the application shows authoritative server state; filtered lists agree with the individual booking record.",
+      "source": "Baseline R01 consumer history and provider management",
+      "uc": "UC-05, UC-06",
+      "test": "TC-06",
+      "priority": "Must",
+      "status": "Source present; acceptance pending",
+      "sources": [
+        "app/lib/features/bookings.dart",
+        "database/read_api.sql"
+      ],
+      "evidence_or_gap": "Participant-only history/filter/detail consistency and relaunch."
+    },
+    {
+      "id": "FR-32",
+      "module": "Bookings and cancellation controls",
+      "title": "Reservation cancellation",
+      "statement": "The system shall allow the relevant consumer or provider to cancel a Pending or Confirmed reservation under the displayed policy, record the actor and reason, release its future resource claim and notify the other party.",
+      "acceptance": "Repeating the same cancellation does not duplicate a strike or notification. A completed booking cannot be cancelled through the ordinary reservation action; post-service issues enter a report or dispute process.",
+      "source": "Baseline R01 sections 5.1 and 5.3",
+      "uc": "UC-07",
+      "test": "TC-09",
+      "priority": "Must",
+      "status": "Source present; acceptance pending",
+      "sources": [
+        "app/lib/features/bookings.dart",
+        "database/mutate_api.sql"
+      ],
+      "evidence_or_gap": "PostgreSQL qualifying cancellation/capacity-release checks pass; full device/cancellation-replay and completed-denial matrix remains pending."
+    },
+    {
+      "id": "FR-33",
+      "module": "Bookings and cancellation controls",
+      "title": "Three-strike meter and booking restriction",
+      "statement": "The system shall maintain consecutive qualifying consumer cancellations, show a meter from zero to three, and block new booking requests when the third qualifying cancellation is committed. Exemptions and reset events shall follow the approved policy.",
+      "acceptance": "Three qualifying cancellations create one restriction and at most one fine obligation. Provider cancellations, declined requests and approved emergency exemptions do not add a strike; repeated events cannot count twice.",
+      "source": "Baseline R01 section 5.3; qualifying details from R02 and D05",
+      "uc": "UC-07",
+      "test": "TC-10",
+      "priority": "Must",
+      "status": "Source present; acceptance pending",
+      "sources": [
+        "app/lib/features/payments.dart",
+        "database/mutate_api.sql",
+        "database/helpers.sql"
+      ],
+      "evidence_or_gap": "PostgreSQL three-strike/one-fine/one-restriction episode checks pass. Emergency/provider/pending exemption and all concurrent episode cases remain pending."
+    },
+    {
+      "id": "FR-34",
+      "module": "Bookings and cancellation controls",
+      "title": "Cancellation appeal and review",
+      "statement": "The system shall let a restricted user submit an appeal with reasons and supporting evidence and let an administrator approve or reject it with a recorded reason. An approved appeal shall clear the relevant restriction and resolve its linked fine as defined by policy.",
+      "acceptance": "A pending appeal leaves the restriction active. An approved decision restores booking eligibility for that restriction; an unrelated suspension or debt restriction remains active.",
+      "source": "Baseline R01 section 5.3",
+      "uc": "UC-08",
+      "test": "TC-10",
+      "priority": "Must",
+      "status": "Source present; acceptance pending",
+      "sources": [
+        "app/lib/features/payments.dart",
+        "app/lib/features/admin.dart",
+        "database/mutate_api.sql"
+      ],
+      "evidence_or_gap": "Pending/approved/rejected appeals, evidence and unrelated/newer episode preservation."
+    },
+    {
+      "id": "FR-35",
+      "module": "Bookings and cancellation controls",
+      "title": "Fine payment and restriction clearance",
+      "statement": "The system shall show any approved cancellation fine as a separate obligation and shall clear the linked cancellation restriction only after a verified successful fine payment or approved appeal. Fine amounts shall be policy-configured and shall not be added to a provider service charge.",
+      "acceptance": "A failed, forged or unknown fine payment leaves the restriction active. A verified success clears it once, records the receipt and does not incorrectly credit the fine to a resource provider.",
+      "source": "Baseline R01 section 5.3; policy D01",
+      "uc": "UC-08",
+      "test": "TC-10, TC-12",
+      "priority": "Must",
+      "status": "Source present; acceptance pending",
+      "sources": [
+        "app/lib/features/payments.dart",
+        "database/system_api.sql"
+      ],
+      "evidence_or_gap": "PostgreSQL mismatched/verified fine payment, related clearance, replay and reversal checks pass. Real bank/Edge/device verification remains pending."
+    },
+    {
+      "id": "FR-36",
+      "module": "Bookings and cancellation controls",
+      "title": "Service progress and completion",
+      "statement": "The system shall record authorised check-in, service start, service end and completion confirmation using booking events, with consumer confirmation of provider-reported completion or an audited administrator resolution. It shall not infer completion from charger hardware.",
+      "acceptance": "Only valid state transitions are accepted. A disputed completion remains unresolved and does not automatically create a verified payment; an agreed completion records timestamps and enables post-service payment.",
+      "source": "Derived from R01 completed transactions; policy D04",
+      "uc": "UC-06",
+      "test": "TC-11",
+      "priority": "Must",
+      "status": "Source present; acceptance pending",
+      "sources": [
+        "app/lib/features/bookings.dart",
+        "database/mutate_api.sql"
+      ],
+      "evidence_or_gap": "All transitions, completion disputes, real agreed completion and timestamps."
+    },
+    {
+      "id": "FR-37",
+      "module": "Payments and provider earnings",
+      "title": "Post-completion payment obligation",
+      "statement": "The system shall create the consumer service-payment obligation after a booking is Completed, using its accepted price and policy snapshot. Reserving a slot shall not trigger advance service payment in this baseline.",
+      "acceptance": "No service-payment invoice is payable in Pending or Confirmed state. Completion creates one obligation with the recorded amount; unpaid completion remains distinguishable from a paid booking.",
+      "source": "Baseline R01 section 5.1 payments",
+      "uc": "UC-06",
+      "test": "TC-12",
+      "priority": "Must",
+      "status": "Source present; acceptance pending",
+      "sources": [
+        "database/mutate_api.sql",
+        "app/lib/features/payments.dart"
+      ],
+      "evidence_or_gap": "Exactly one obligation after confirmed completion; no earlier payment."
+    },
+    {
+      "id": "FR-38",
+      "module": "Payments and provider earnings",
+      "title": "JazzCash and Easypaisa payment initiation",
+      "statement": "The system shall allow a consumer to choose JazzCash or Easypaisa for an eligible unpaid obligation and shall initiate payment through an authorised server-side adapter. Test and live transactions shall use separate configuration and visible environment status.",
+      "acceptance": "Each enabled sandbox adapter starts an attempt for the correct obligation, amount and currency. Live initiation is unavailable until that adapter has approved credentials and an accepted integration.",
+      "source": "Baseline R01 payments and technology; R02 test-first boundary",
+      "uc": "UC-06, UC-08",
+      "test": "TC-12",
+      "priority": "Must",
+      "status": "Partial; release blocked",
+      "sources": [
+        "app/lib/features/payments.dart",
+        "backend/functions/payments/index.ts",
+        "backend/functions/_shared/gateways.ts"
+      ],
+      "evidence_or_gap": "Deployed adapter source; actual approved merchant contracts, credentials and sandbox/live certification are still missing."
+    },
+    {
+      "id": "FR-39",
+      "module": "Payments and provider earnings",
+      "title": "Verified payment result",
+      "statement": "The system shall determine payment success only from an authenticated gateway callback or authorised server-to-server status check that matches the transaction, obligation, amount and currency. A client return screen alone shall not mark an obligation paid.",
+      "acceptance": "Forged callbacks and mismatched amounts fail verification. A genuine matching success updates the obligation once even if the consumer has closed the app.",
+      "source": "Derived from reliable payment integration",
+      "uc": "UC-06, UC-08",
+      "test": "TC-12",
+      "priority": "Must",
+      "status": "Source present; acceptance pending",
+      "sources": [
+        "backend/functions/_shared/gateways.ts",
+        "backend/functions/_shared/domain.js",
+        "database/system_api.sql"
+      ],
+      "evidence_or_gap": "Node signing/evidence binding and PostgreSQL amount/reference/replay checks pass. Real callback/HTTP integration is unrun."
+    },
+    {
+      "id": "FR-40",
+      "module": "Payments and provider earnings",
+      "title": "Idempotency and unknown payment outcomes",
+      "statement": "The system shall use unique attempt and gateway references, prevent duplicate successful charges or ledger credits, and reconcile Pending or Unknown attempts before allowing an unsafe retry for the same obligation.",
+      "acceptance": "Ten replays of one successful callback create one paid obligation and one corresponding ledger entry. A timeout is displayed as Pending or Unknown until authoritative reconciliation resolves it.",
+      "source": "Derived payment integrity requirement",
+      "uc": "UC-06",
+      "test": "TC-13",
+      "priority": "Must",
+      "status": "Source present; acceptance pending",
+      "sources": [
+        "app/lib/data/api.dart",
+        "backend/functions/payments/index.ts",
+        "database/system_api.sql"
+      ],
+      "evidence_or_gap": "Node unknown-state and PostgreSQL paid replay/verified duplicate-charge isolation checks pass. Real callback/time-out inquiry integration pending."
+    },
+    {
+      "id": "FR-41",
+      "module": "Payments and provider earnings",
+      "title": "Provider service fee deduction",
+      "statement": "The system shall calculate the platform service fee from the booking policy snapshot, deduct it from provider gross earnings after verified service payment, and show the provider gross amount, deduction and net amount.",
+      "acceptance": "The consumer accepted amount remains unchanged. Gross equals fee plus provider net after the approved rounding rule; changing the fee policy later does not change an earlier booking.",
+      "source": "Baseline R01 payment service charge; policy D01",
+      "uc": "UC-06",
+      "test": "TC-12",
+      "priority": "Must",
+      "status": "Source present; acceptance pending",
+      "sources": [
+        "database/system_api.sql",
+        "backend/functions/_shared/domain.js"
+      ],
+      "evidence_or_gap": "Node exact arithmetic/conservation and PostgreSQL fee-policy snapshot/version-preservation regressions pass; complete financial lifecycle acceptance remains pending."
+    },
+    {
+      "id": "FR-42",
+      "module": "Payments and provider earnings",
+      "title": "Provider earnings and settlement status",
+      "statement": "The system shall show each provider their verified gross earnings, fees, net earnings and settlement records and shall credit or pay out funds only through the approved gateway settlement arrangement.",
+      "acceptance": "An earned amount, a platform ledger credit and an actual settled payout have distinct statuses. A payout is never labelled Settled before an authenticated settlement confirmation is recorded.",
+      "source": "Baseline R01 payment deposit; arrangement D03",
+      "uc": "UC-06, UC-11",
+      "test": "TC-14",
+      "priority": "Must",
+      "status": "Partial; release blocked",
+      "sources": [
+        "app/lib/features/provider.dart",
+        "backend/functions/settlements/index.ts",
+        "database/system_api.sql"
+      ],
+      "evidence_or_gap": "Approved merchant settlement inquiry missing; verify actual recipient/amount/ref. No payout initiation implemented."
+    },
+    {
+      "id": "FR-43",
+      "module": "Payments and provider earnings",
+      "title": "Payment receipts and history",
+      "statement": "The system shall provide consumer and provider receipts or transaction records showing booking or fine reference, amount, currency, payment provider, status and timestamps, with the provider fee breakdown visible only to authorised parties.",
+      "acceptance": "A successful service payment and successful fine each generate the correct receipt type. Failed or unknown attempts do not receive a success receipt, and another user cannot access the document.",
+      "source": "Derived from R01 on-platform payment records",
+      "uc": "UC-06, UC-08",
+      "test": "TC-12",
+      "priority": "Must",
+      "status": "Source present; acceptance pending",
+      "sources": [
+        "app/lib/features/payments.dart",
+        "database/read_api.sql"
+      ],
+      "evidence_or_gap": "Real paid service/fine JSON receipt exports, ownership, unknown denial and reversal update."
+    },
+    {
+      "id": "FR-44",
+      "module": "Payments and provider earnings",
+      "title": "Payment reconciliation and reversals",
+      "statement": "The system shall let authorised administrators investigate mismatched, unknown or disputed transactions, reconcile them against gateway evidence and manage permitted refund or reversal requests with a separate audit trail.",
+      "acceptance": "A refund request does not itself change a payment to Refunded. A confirmed refund or reversal produces an adjusting ledger entry and an updated receipt without deleting the original transaction.",
+      "source": "Derived from payments and reports; gateway contract D03",
+      "uc": "UC-11",
+      "test": "TC-14",
+      "priority": "Must",
+      "status": "Source present; acceptance pending",
+      "sources": [
+        "app/lib/features/admin.dart",
+        "backend/functions/payments/index.ts",
+        "database/system_api.sql"
+      ],
+      "evidence_or_gap": "PostgreSQL verified excess-charge refund preserves original fine fulfilment, and original reversal restores the restriction. Actual merchant refund/service adjustment integration pending."
+    },
+    {
+      "id": "FR-45",
+      "module": "Reviews and reputation",
+      "title": "Completed-booking reviews",
+      "statement": "The system shall let a consumer submit one rating from one to five stars and a written review for a provider after their own booking is Completed.",
+      "acceptance": "A completed booking accepts one review from its consumer. Invalid ratings, duplicate reviews, reviews by outsiders and reviews for uncompleted bookings are rejected.",
+      "source": "Baseline R01 section 5.2",
+      "uc": "UC-10",
+      "test": "TC-15",
+      "priority": "Must",
+      "status": "Source present; acceptance pending",
+      "sources": [
+        "app/lib/features/bookings.dart",
+        "database/mutate_api.sql"
+      ],
+      "evidence_or_gap": "Completed consumer-only review, valid rating and duplicate denial."
+    },
+    {
+      "id": "FR-46",
+      "module": "Reviews and reputation",
+      "title": "Provider rating aggregates",
+      "statement": "The system shall show the average rating and count of published eligible reviews on the provider public profile and relevant listing views and shall recalculate them when review publication changes.",
+      "acceptance": "The average and count match the visible review dataset. Removing a moderated review updates both values; a provider with no published reviews is shown as unrated rather than as zero stars.",
+      "source": "Baseline R01 section 5.2",
+      "uc": "UC-10",
+      "test": "TC-15",
+      "priority": "Must",
+      "status": "Source present; acceptance pending",
+      "sources": [
+        "app/lib/features/explore.dart",
+        "database/helpers.sql",
+        "database/read_api.sql"
+      ],
+      "evidence_or_gap": "Known published review aggregate, moderation changes and unrated display."
+    },
+    {
+      "id": "FR-47",
+      "module": "Reviews and reputation",
+      "title": "Review moderation",
+      "statement": "The system shall allow reviews to be reported and let an administrator retain or hide a review with a reason while preserving its moderation history. A provider shall not be able to delete an unfavourable review directly.",
+      "acceptance": "A moderation decision changes public visibility and aggregates and records the reviewer. Hidden evidence remains available only to the author and authorised case reviewers under retention policy.",
+      "source": "Derived from R01 reports and reputation",
+      "uc": "UC-10, UC-11",
+      "test": "TC-15",
+      "priority": "Must",
+      "status": "Source present; acceptance pending",
+      "sources": [
+        "app/lib/features/admin.dart",
+        "database/mutate_api.sql",
+        "database/read_api.sql"
+      ],
+      "evidence_or_gap": "Purpose-limited author/reviewer evidence and aggregate/visibility change."
+    },
+    {
+      "id": "FR-48",
+      "module": "In-app communication",
+      "title": "Authorised conversation threads",
+      "statement": "The system shall create listing-related or booking-related conversation threads between the relevant consumer and provider and restrict ordinary access to those participants.",
+      "acceptance": "Participants can open their thread. A third account cannot read messages or subscribe to updates using a guessed thread identifier, and administrative access requires an authorised moderation purpose.",
+      "source": "Baseline R01 section 5.3",
+      "uc": "UC-09",
+      "test": "TC-19",
+      "priority": "Must",
+      "status": "Source present; acceptance pending",
+      "sources": [
+        "app/lib/features/messages.dart",
+        "database/mutate_api.sql",
+        "database/read_api.sql"
+      ],
+      "evidence_or_gap": "Third-user denial, authorisation on reopen and audited admin case purpose."
+    },
+    {
+      "id": "FR-49",
+      "module": "In-app communication",
+      "title": "Message sending and retrieval",
+      "statement": "The system shall allow authorised participants to send and retrieve permitted text messages with sender, server timestamp and delivery state and shall recover authoritative message history after reconnection.",
+      "acceptance": "A permitted message appears in order for both participants. Resending with the same message identifier does not duplicate it, and a network failure does not display an uncommitted message as delivered.",
+      "source": "Baseline R01 in-app chat; delivery rules are derived",
+      "uc": "UC-09",
+      "test": "TC-19",
+      "priority": "Must",
+      "status": "Source present; acceptance pending",
+      "sources": [
+        "app/lib/features/messages.dart",
+        "database/mutate_api.sql"
+      ],
+      "evidence_or_gap": "Real two-party delivery, ordered pagination, unsent preservation and replay idempotency."
+    },
+    {
+      "id": "FR-50",
+      "module": "In-app communication",
+      "title": "Contact-sharing prevention",
+      "statement": "The system shall validate messages on the server and block recognised phone numbers, email addresses, direct social contact handles and off-platform payment solicitations under a versioned moderation rule set.",
+      "acceptance": "The approved moderation corpus, including agreed spaced and obfuscated variants, is blocked before delivery. Ordinary service questions pass. The UI explains rejection and allows a report for disputed false positives.",
+      "source": "Baseline R01 section 5.3; corpus and rule details D08",
+      "uc": "UC-09",
+      "test": "TC-19",
+      "priority": "Must",
+      "status": "Source present; acceptance pending",
+      "sources": [
+        "backend/functions/_shared/domain.js",
+        "database/helpers.sql",
+        "app/lib/features/messages.dart"
+      ],
+      "evidence_or_gap": "Node and PostgreSQL Unicode/full-width/email/spelled-phone contact samples pass. The complete approved obfuscation corpus and UI false-positive journey remain unverified."
+    },
+    {
+      "id": "FR-51",
+      "module": "In-app communication",
+      "title": "Chat reports and moderation actions",
+      "statement": "The system shall allow participants to report a message or conversation and let an administrator inspect the authorised evidence and resolve the report through warning, content restriction or account action with recorded reasons.",
+      "acceptance": "A report receives a case reference. Moderator evidence access and decisions are audited; unrelated private conversations are not exposed as public administrative dashboard content.",
+      "source": "Baseline R01 chat moderation and reports",
+      "uc": "UC-09, UC-11",
+      "test": "TC-17, TC-19",
+      "priority": "Must",
+      "status": "Source present; acceptance pending",
+      "sources": [
+        "app/lib/shared/forms.dart",
+        "app/lib/features/admin.dart",
+        "database/read_api.sql"
+      ],
+      "evidence_or_gap": "Reported message-only access, audit purpose, moderation and unrelated-thread denial."
+    },
+    {
+      "id": "FR-52",
+      "module": "Notifications",
+      "title": "Booking and financial event notifications",
+      "statement": "The system shall generate notifications for provider application and listing decisions, booking requests and changes, completion, verified payment results, restrictions and appeal decisions and shall attempt push delivery through Firebase Cloud Messaging where enabled.",
+      "acceptance": "Each committed event creates one durable notification per recipient and a push attempt where permitted. Failed push delivery does not roll back the booking or payment event.",
+      "source": "Baseline R01 Firebase Cloud Messaging and alerts",
+      "uc": "UC-05, UC-06, UC-08",
+      "test": "TC-16",
+      "priority": "Must",
+      "status": "Source present; acceptance pending",
+      "sources": [
+        "database/helpers.sql",
+        "backend/functions/notifications/index.ts",
+        "app/lib/features/push.dart"
+      ],
+      "evidence_or_gap": "Real FCM, durable event uniqueness, worker outage/retry and sign-in/device-token refresh."
+    },
+    {
+      "id": "FR-53",
+      "module": "Notifications",
+      "title": "Scheduled booking reminders",
+      "statement": "The system shall schedule booking reminders using the configured reminder policy, cancel obsolete reminders when a booking changes, and avoid duplicate messages for the same reminder event.",
+      "acceptance": "The test scheduler sends the configured reminder once. Cancelled, declined and expired bookings do not generate future attendance reminders.",
+      "source": "Baseline R01 reminders; interval D07",
+      "uc": "UC-05",
+      "test": "TC-16",
+      "priority": "Must",
+      "status": "Source present; acceptance pending",
+      "sources": [
+        "database/system_api.sql",
+        "backend/functions/notifications/index.ts"
+      ],
+      "evidence_or_gap": "Real scheduled once-only reminder, permission and cancelled/expired cleanup."
+    },
+    {
+      "id": "FR-54",
+      "module": "Notifications",
+      "title": "In-app notification inbox",
+      "statement": "The system shall provide a persistent notification inbox with read status and safe links to the relevant authorised booking, application, report or payment record.",
+      "acceptance": "An event remains visible without push permission. Opening a notification rechecks authorisation and displays current state; a deleted or inaccessible record produces an explanatory message.",
+      "source": "Derived from reliable alerts",
+      "uc": "UC-01, UC-05",
+      "test": "TC-16",
+      "priority": "Must",
+      "status": "Source present; acceptance pending",
+      "sources": [
+        "app/lib/features/messages.dart",
+        "database/read_api.sql",
+        "app/lib/features/push.dart"
+      ],
+      "evidence_or_gap": "Inbox without push, read status, current authorised target and inaccessible entity handling."
+    },
+    {
+      "id": "FR-55",
+      "module": "Administration and reporting",
+      "title": "Administrator workspace",
+      "statement": "The system shall provide an authenticated administrator workspace with queues for provider and listing verification, reports, restrictions, appeals and unresolved payments, plus counts and filters needed to prioritise work.",
+      "acceptance": "An administrator can find each pending case and open its permitted evidence. Non-administrators cannot load the workspace data or execute its underlying operations.",
+      "source": "Baseline R01 administrative interface",
+      "uc": "UC-11",
+      "test": "TC-17",
+      "priority": "Must",
+      "status": "Source present; acceptance pending",
+      "sources": [
+        "app/lib/features/admin.dart",
+        "database/read_api.sql",
+        "database/helpers.sql"
+      ],
+      "evidence_or_gap": "Every admin queue, MFA, evidence and non-admin negative tests."
+    },
+    {
+      "id": "FR-56",
+      "module": "Administration and reporting",
+      "title": "Report and dispute management",
+      "statement": "The system shall let users report a listing, booking, review, message or payment issue and let administrators track assignment, investigation, evidence, resolution and the outcome communicated to the reporter.",
+      "acceptance": "A report follows Open, In review and Resolved or Closed states with timestamps. The resolution refers to the affected entity and records any resulting action without erasing evidence.",
+      "source": "Baseline R01 reports",
+      "uc": "UC-11",
+      "test": "TC-17",
+      "priority": "Must",
+      "status": "Source present; acceptance pending",
+      "sources": [
+        "app/lib/shared/forms.dart",
+        "app/lib/features/admin.dart",
+        "database/mutate_api.sql"
+      ],
+      "evidence_or_gap": "Case state/history, assignment, outcome and linked resolution action."
+    },
+    {
+      "id": "FR-57",
+      "module": "Administration and reporting",
+      "title": "Restriction and suspension management",
+      "statement": "The system shall let administrators inspect restriction reasons, review appeals and issue justified suspension or reinstatement actions. Independent restriction reasons shall be evaluated separately.",
+      "acceptance": "Clearing a cancellation restriction does not clear a fraud suspension or unpaid service obligation. Every override has an actor, reason and audit event.",
+      "source": "Baseline R01 restricted-account review",
+      "uc": "UC-08, UC-11",
+      "test": "TC-10, TC-17",
+      "priority": "Must",
+      "status": "Source present; acceptance pending",
+      "sources": [
+        "app/lib/features/admin.dart",
+        "database/mutate_api.sql",
+        "database/helpers.sql"
+      ],
+      "evidence_or_gap": "Independent restriction preservation, old fine reversal and audited overrides."
+    },
+    {
+      "id": "FR-58",
+      "module": "Administration and reporting",
+      "title": "Versioned policy configuration",
+      "statement": "The system shall let authorised administrators manage approved fee, fine, request-expiry, cancellation and reminder policies with effective dates, and shall retain the policy version accepted for each booking or restriction.",
+      "acceptance": "A new policy version affects eligible new transactions only. Invalid configuration is rejected and a previously accepted quote or issued fine is not silently recalculated.",
+      "source": "Derived configurable policy; decisions D01, D02, D05, D07",
+      "uc": "UC-11",
+      "test": "TC-17",
+      "priority": "Must",
+      "status": "Source present; acceptance pending",
+      "sources": [
+        "app/lib/features/admin.dart",
+        "database/schema.sql",
+        "database/mutate_api.sql",
+        "database/default_policy.sql",
+        "database/tests/default_charges_versioning.sql"
+      ],
+      "evidence_or_gap": "Owner-authorised 5%/PKR 200 initial policy is deployed. Sixteen PostgreSQL versioning/MFA/immutable-quote assertions pass. Full fine/boundary/UI acceptance pending."
+    },
+    {
+      "id": "FR-59",
+      "module": "Administration and reporting",
+      "title": "Audit history",
+      "statement": "The system shall retain protected, append-only audit records for role changes, verification decisions, listing publication, booking transitions, restrictions, moderation and financial events and provide authorised search of those records.",
+      "acceptance": "Each critical write has a correlatable audit event. An ordinary user cannot read administrative audit history or modify it, and financial corrections append adjustments instead of deleting entries.",
+      "source": "Derived integrity and accountability",
+      "uc": "UC-11",
+      "test": "TC-17",
+      "priority": "Must",
+      "status": "Source present; acceptance pending",
+      "sources": [
+        "database/schema.sql",
+        "database/helpers.sql",
+        "app/lib/features/admin.dart"
+      ],
+      "evidence_or_gap": "Append-only/role-negative tests and correlation of each critical write; general record expiry unfinished."
+    },
+    {
+      "id": "FR-60",
+      "module": "Administration and reporting",
+      "title": "Pilot metrics and controlled exports",
+      "statement": "The system shall provide authorised, minimised exports and aggregate metrics for the Lahore pilot, including listing type, booking status, completed bookings, cancellations and payment outcomes.",
+      "acceptance": "The export matches known test counts, respects the selected period and permissions, and excludes passwords, identity evidence, private contact details and message content unless separately authorised for a case.",
+      "source": "Baseline R01 Lahore pilot evaluation; exports are derived",
+      "uc": "UC-11",
+      "test": "TC-20",
+      "priority": "Must",
+      "status": "Source present; acceptance pending",
+      "sources": [
+        "app/lib/features/admin.dart",
+        "database/read_api.sql"
+      ],
+      "evidence_or_gap": "Known period-filtered metrics/exports with no contact/evidence/message disclosure."
+    },
+    {
+      "id": "NFR-01",
+      "title": "Search and detail response time",
+      "statement": "Under the defined pilot load profile, the system shall return search results within 3 seconds and listing details within 2 seconds at the 95th percentile, measured from request submission to usable content and excluding initial map-tile loading.",
+      "verification": "Run a 30-minute load test with at least 1,000 measured reads and report p50, p95, error rate and the test network and hosting configuration.",
+      "category": "Performance",
+      "test": "TC-21",
+      "priority": "Must",
+      "status": "Unverified target / acceptance pending",
+      "sources": [
+        "database/read_api.sql",
+        "database/schema.sql"
+      ],
+      "evidence_or_gap": "No load test run. Measure read p95 under the prescribed fixture/load."
+    },
+    {
+      "id": "NFR-02",
+      "title": "Booking response time",
+      "statement": "Under the pilot load profile, booking request, approval and cancellation operations shall finish within 2 seconds at the 95th percentile, excluding external gateway and human response time.",
+      "verification": "Time at least 500 valid and conflicting operations; confirm that a slow response cannot bypass conflict checks or create duplicate requests.",
+      "category": "Performance",
+      "test": "TC-21",
+      "priority": "Must",
+      "status": "Unverified target / acceptance pending",
+      "sources": [
+        "database/mutate_api.sql",
+        "database/helpers.sql"
+      ],
+      "evidence_or_gap": "No booking latency test run. Measure at least 500 valid/conflicting writes."
+    },
+    {
+      "id": "NFR-03",
+      "title": "Service availability",
+      "statement": "The core account, listing and booking backend shall target 99.5 percent monthly availability during the pilot, excluding separately announced maintenance. External payment or map outages shall be measured separately and shown as degraded dependencies.",
+      "verification": "Use one-minute synthetic probes over a calendar month, count failed core-service probes and document every excluded maintenance interval.",
+      "category": "Availability",
+      "test": "TC-22",
+      "priority": "Must",
+      "status": "Unverified target / acceptance pending",
+      "sources": [
+        "backend/functions/_shared/http.ts"
+      ],
+      "evidence_or_gap": "Staging is deployed; 99.5% one-month availability target remains unmeasured."
+    },
+    {
+      "id": "NFR-04",
+      "title": "Backup and recovery",
+      "statement": "The system shall create encrypted daily backups, retain at least seven daily recovery points, and support a proposed recovery point objective of 24 hours and recovery time objective of 4 hours. Financial recovery shall reconcile gateway evidence before new payouts.",
+      "verification": "Restore to an isolated environment from a selected backup, verify representative records and calculate actual data loss and restore duration. Record the gateway reconciliation result.",
+      "category": "Recoverability",
+      "test": "TC-22",
+      "priority": "Must",
+      "status": "Unverified target / acceptance pending",
+      "sources": [
+        "docs/DEPLOYMENT.md"
+      ],
+      "evidence_or_gap": "No configured backup/restore. Daily encrypted backups, seven points, RPO 24h/RTO 4h and gateway reconciliation are pending."
+    },
+    {
+      "id": "NFR-05",
+      "title": "Failure handling and safe retry",
+      "statement": "The system shall display recoverable errors, preserve unsent form data where safe, distinguish unknown outcomes from failures, and use bounded retries with idempotency for operations that may be repeated. A dependency failure shall never fabricate booking or payment success.",
+      "verification": "Disconnect the client and disable each external adapter during critical operations; reconcile state after reconnection and verify that no charge, booking or message is duplicated.",
+      "category": "Reliability",
+      "test": "TC-13, TC-22",
+      "priority": "Must",
+      "status": "Unverified target / acceptance pending",
+      "sources": [
+        "app/lib/data/api.dart",
+        "app/lib/data/directions_repository.dart",
+        "app/lib/features/navigation.dart",
+        "app/lib/shared/map_view.dart",
+        "app/lib/shared/widgets.dart",
+        "backend/functions/payments/index.ts"
+      ],
+      "evidence_or_gap": "Bounded idempotent RPC retry and map/routing failure recovery are implemented. Route responses have a total deadline and size bound; unsafe redirects and invalid geometry fail. Full disconnect/unknown-payment device acceptance remains pending."
+    },
+    {
+      "id": "NFR-06",
+      "title": "Server-side authorisation",
+      "statement": "The backend shall enforce role, ownership, participation and restriction checks on every protected operation, database exposure, file access and realtime subscription. Exposed database tables shall use explicit grants and row-level policies appropriate to each entity [R05].",
+      "verification": "Execute the role and ownership negative-test matrix, including guessed identifiers and modified client metadata. All unauthorised operations must be denied without data leakage.",
+      "category": "Security",
+      "test": "TC-02, TC-23",
+      "priority": "Must",
+      "status": "Unverified target / acceptance pending",
+      "sources": [
+        "database/helpers.sql",
+        "database/schema.sql",
+        "database/tests/security_and_rules.sql"
+      ],
+      "evidence_or_gap": "PostgreSQL grant/RLS/session/admin negative checks pass. Full role/ownership/file/Edge/Realtime matrix remains pending."
+    },
+    {
+      "id": "NFR-07",
+      "title": "Transport and secret protection",
+      "statement": "Production communication shall use HTTPS with TLS 1.2 or later. Session tokens shall use platform-secure storage; gateway credentials and privileged backend keys shall never be included in client packages, public repositories or user-visible logs.",
+      "verification": "Inspect the release package, repository and logs; attempt insecure transport and verify secure token storage and protected server configuration.",
+      "category": "Security",
+      "test": "TC-23",
+      "priority": "Must",
+      "status": "Unverified target / acceptance pending",
+      "sources": [
+        "app/lib/core/session.dart",
+        "android-overlay/app/src/main/AndroidManifest.xml",
+        "backend/functions/_shared/http.ts"
+      ],
+      "evidence_or_gap": "Secure-session/HTTPS/no-backup source present; release-package/log/TLS inspection unrun."
+    },
+    {
+      "id": "NFR-08",
+      "title": "Authentication safeguards",
+      "statement": "Authentication shall require verified account channels, support a proposed minimum password length of 12 characters, enforce rate limits for repeated failures and require multi-factor authentication for administrator access. Reset tokens shall be expiring and single-use.",
+      "verification": "Exercise weak passwords, repeated failures, recovery-token reuse and administrator login without the second factor; verify expected denials and authorised recovery.",
+      "category": "Security",
+      "test": "TC-01, TC-23",
+      "priority": "Must",
+      "status": "Unverified target / acceptance pending",
+      "sources": [
+        "app/lib/features/auth.dart",
+        "app/lib/features/admin.dart",
+        "database/helpers.sql"
+      ],
+      "evidence_or_gap": "Database administrator MFA denial passes; actual hosted password/rate/SMTP/recovery settings still need configuration/verification."
+    },
+    {
+      "id": "NFR-09",
+      "title": "Privacy and minimum disclosure",
+      "statement": "The system shall collect only data needed for the stated service, obtain explicit permission for location use and verification uploads, and restrict identity evidence and personal contact details to authorised purposes. Foreground navigation shall not require continuous background location collection.",
+      "verification": "Review each field and permission purpose, deny GPS permission, and test private evidence and contact access across all roles and public responses.",
+      "category": "Privacy",
+      "test": "TC-03, TC-18",
+      "priority": "Must",
+      "status": "Unverified target / acceptance pending",
+      "sources": [
+        "app/lib/data/location_service.dart",
+        "app/lib/data/directions_repository.dart",
+        "app/assets/privacy.txt",
+        "backend/functions/files/index.ts",
+        "database/read_api.sql"
+      ],
+      "evidence_or_gap": "Location is optional and foreground. Routing discloses start/destination transmission and rechecks booking authorization before external transport. Full disclosure/field/purpose acceptance remains pending."
+    },
+    {
+      "id": "NFR-10",
+      "title": "Input and upload validation",
+      "statement": "The backend shall validate lengths, ranges, enum values and state transitions and apply a proposed 10 MB limit per verification file. Permitted JPG, PNG and PDF uploads shall pass content-type and security checks before reviewer access; unsafe input shall not execute database or UI code.",
+      "verification": "Submit invalid values, oversized files, misleading file extensions and malicious payloads. Verify consistent rejection, safe error messages and isolation of any quarantined upload.",
+      "category": "Security",
+      "test": "TC-03, TC-23",
+      "priority": "Must",
+      "status": "Unverified target / acceptance pending",
+      "sources": [
+        "backend/functions/files/index.ts",
+        "backend/functions/_shared/domain.js",
+        "database/helpers.sql"
+      ],
+      "evidence_or_gap": "Node content/size and PostgreSQL schedule/contact input cases pass. Real malware scanner and full malicious-input matrix are missing."
+    },
+    {
+      "id": "NFR-11",
+      "title": "Retention and deletion",
+      "statement": "An approved retention schedule shall govern personal data and backups. Proposed defaults are 90 days for superseded verification evidence, 180 days for ordinary chat and 12 months for booking, financial and audit records, with controlled holds for unresolved cases.",
+      "verification": "Use accelerated test timestamps to verify expiry, hold and closure workflows. Check that deletion propagates to derivatives and that backups expire under the documented schedule.",
+      "category": "Privacy",
+      "test": "TC-18",
+      "priority": "Must",
+      "status": "Partial; release blocked",
+      "sources": [
+        "database/system_api.sql",
+        "backend/functions/notifications/index.ts",
+        "app/assets/privacy.txt",
+        "database/retention.sql",
+        "database/tests/retention_holds.sql",
+        "docs/RETENTION_CHECKPOINT.md"
+      ],
+      "evidence_or_gap": "Related-evidence hold correction deployed after owner approval; isolated transactional retention suites passed in CI. General record/identity/closed-account expiry, object/derivative races, explicit legal holds and backup retention remain incomplete."
+    },
+    {
+      "id": "NFR-12",
+      "title": "Data and money integrity",
+      "statement": "Amounts shall use integer minor units or exact decimal arithmetic with two PKR decimal places and the approved rounding rule. Timestamps shall be stored in UTC, relational links shall be valid, and financial and booking snapshots shall not be silently overwritten.",
+      "verification": "Check boundary amounts, fee rounding, invalid foreign keys, price changes and timezone conversions; gross minus fee must equal provider net in every fixture.",
+      "category": "Integrity",
+      "test": "TC-06, TC-12",
+      "priority": "Must",
+      "status": "Unverified target / acceptance pending",
+      "sources": [
+        "app/lib/core/domain.dart",
+        "database/schema.sql",
+        "backend/functions/_shared/domain.js"
+      ],
+      "evidence_or_gap": "Node exact money and PostgreSQL quote/fine/versioning/reversal cases pass. Flutter timezone, full FK/boundary/service-ledger tests remain pending."
+    },
+    {
+      "id": "NFR-13",
+      "title": "Usability",
+      "statement": "In a pilot usability test, at least 80 percent of five first-time consumers shall find a suitable listing and submit a booking request within 3 minutes without assistance; at least 80 percent of five first-time providers shall complete a prepared listing draft within 5 minutes.",
+      "verification": "Observe the defined tasks using prepared accounts and resource information, excluding approval waits and external payments. Record task success, duration and error recovery.",
+      "category": "Usability",
+      "test": "TC-24",
+      "priority": "Must",
+      "status": "Unverified target / acceptance pending",
+      "sources": [
+        "app/lib/features/explore.dart",
+        "app/lib/features/provider.dart"
+      ],
+      "evidence_or_gap": "No five-consumer/five-provider usability study or timed task evidence."
+    },
+    {
+      "id": "NFR-14",
+      "title": "Accessibility",
+      "statement": "The UI shall target at least 4.5 to 1 contrast for ordinary text and 3 to 1 for large text, as defined by WCAG contrast guidance [R04]. Core mobile controls shall have 48 dp touch targets, meaningful accessibility labels and usable layouts at 200 percent text scale.",
+      "verification": "Measure text contrast in both themes and test registration, search, booking and payment status with TalkBack and enlarged text; verify equivalent keyboard access in the admin workspace.",
+      "category": "Accessibility",
+      "test": "TC-24",
+      "priority": "Must",
+      "status": "Unverified target / acceptance pending",
+      "sources": [
+        "app/lib/core/theme.dart",
+        "app/lib/shared/widgets.dart",
+        "app/test/layout_test.dart"
+      ],
+      "evidence_or_gap": "CI 34 passed narrow 48dp/theme/200% text layout regressions. Complete all-screen TalkBack, keyboard and accessibility acceptance remains pending."
+    },
+    {
+      "id": "NFR-15",
+      "title": "Theme and responsive consistency",
+      "statement": "Every baseline screen and its loading, empty, validation and failure states shall support light and dark mode. Mobile layouts shall remain usable at widths from 320 to 720 dp; the administrator workspace shall remain usable from 1,024 to 1,920 CSS pixels.",
+      "verification": "Review the full UI inventory at the width limits in both themes and reopen saved preferences. No essential text, control or error explanation may be clipped or hidden.",
+      "category": "Presentation",
+      "test": "TC-16, TC-24",
+      "priority": "Must",
+      "status": "Unverified target / acceptance pending",
+      "sources": [
+        "app/lib/core/theme.dart",
+        "app/lib/features/shell.dart",
+        "app/test/layout_test.dart"
+      ],
+      "evidence_or_gap": "Theme/responsive source present; all screen/state widths and persisted mode acceptance unrun."
+    },
+    {
+      "id": "NFR-16",
+      "title": "Mobile platform support",
+      "statement": "The final FYP baseline shall include a signed Android release build, with Android 10 or later as the proposed minimum and a 4 GB RAM device as the reference test device. An iOS release requires a separate accepted build and device-test scope.",
+      "verification": "Run core end-to-end journeys on the minimum target and a current Android device, document exact versions and test upgrade and fresh installation.",
+      "category": "Compatibility",
+      "test": "TC-25",
+      "priority": "Must",
+      "status": "Unverified target / acceptance pending",
+      "sources": [
+        "android-overlay/app/build.gradle.kts",
+        "scripts/build-android.sh"
+      ],
+      "evidence_or_gap": "CI 34 compiled/integrity-checked staging debug APK build 5 and passed signed-out native smoke on API 29/36. Signed release/AAB, reference-device, authenticated and upgrade acceptance remain pending."
+    },
+    {
+      "id": "NFR-17",
+      "title": "Administrator browser support",
+      "statement": "The administrator workspace shall support the current and preceding major desktop releases of Chrome, Edge and Firefox at release-test time, with the exact tested versions recorded in the test report.",
+      "verification": "Execute verification, report handling and policy-management tasks in each recorded browser and test keyboard-only operation.",
+      "category": "Compatibility",
+      "test": "TC-25",
+      "priority": "Must",
+      "status": "Unverified target / acceptance pending",
+      "sources": [
+        "scripts/build-admin-web.sh",
+        "app/lib/data/api.dart",
+        "app/lib/features/admin.dart"
+      ],
+      "evidence_or_gap": "CI 34 compiled the administrator web build. Current/previous Chrome/Edge/Firefox complete-task validation remains pending."
+    },
+    {
+      "id": "NFR-18",
+      "title": "Pilot capacity and scaling",
+      "statement": "The system shall support a proposed dataset of 10,000 approved listings and 100,000 historical bookings with 50 simultaneous authenticated user sessions under the stated load profile, using bounded pagination and indexed location and reservation queries.",
+      "verification": "Run the capacity fixture and a 30-minute mixed workload; meet NFR-01 and NFR-02 with less than 1 percent unexpected server errors and no integrity violations.",
+      "category": "Scalability",
+      "test": "TC-21",
+      "priority": "Must",
+      "status": "Unverified target / acceptance pending",
+      "sources": [
+        "database/schema.sql",
+        "database/read_api.sql"
+      ],
+      "evidence_or_gap": "Covering foreign-key/location/history indexes are deployed; 10k/100k/50-session mixed-load acceptance is unrun."
+    },
+    {
+      "id": "NFR-19",
+      "title": "Maintainability and automated checks",
+      "statement": "The codebase shall separate presentation, domain and data access concerns, version database migrations and policies, pin dependencies and maintain automated tests covering at least 80 percent of booking, fee, strike and payment-reconciliation domain code.",
+      "verification": "A clean checkout must build from documented configuration; CI must run static analysis and domain tests and report the specified coverage and migration verification.",
+      "category": "Maintainability",
+      "test": "TC-26",
+      "priority": "Must",
+      "status": "Partial; release blocked",
+      "sources": [
+        "app/lib/core/domain.dart",
+        "app/lib/core/location.dart",
+        "app/lib/core/directions.dart",
+        "app/lib/data/directions_repository.dart",
+        "app/lib/features/booking_request.dart",
+        "app/lib/shared/map_view.dart",
+        "app/test/location_domain_test.dart",
+        "app/test/directions_repository_test.dart",
+        "docs/CODE_STANDARDS.md",
+        ".github/workflows/checks.yml"
+      ],
+      "evidence_or_gap": "Domain/data/presentation separation and automated checks are present. CI 34 passed strict analysis and all 64 Flutter tests. At least 80% coverage of the whole booking/fee/strike/reconciliation domain remains unproven."
+    },
+    {
+      "id": "NFR-20",
+      "title": "Audit and operational visibility",
+      "statement": "Critical operations shall carry correlation identifiers and UTC timestamps in protected audit records. Monitoring shall identify failed verification writes, repeated booking conflicts and payment attempts unresolved beyond a proposed 15 minutes without exposing credentials or unnecessary personal data.",
+      "verification": "Trigger each monitored failure, inspect its correlated record and alert, and confirm that sensitive values are redacted and the alert links to an authorised investigation.",
+      "category": "Observability",
+      "test": "TC-17, TC-22",
+      "priority": "Must",
+      "status": "Partial; release blocked",
+      "sources": [
+        "database/helpers.sql",
+        "database/system_api.sql",
+        "backend/functions/_shared/http.ts"
+      ],
+      "evidence_or_gap": "Protected audit, redacted Edge logging and notices are deployed. Full failure monitoring, correlation, scheduler and external alerts remain pending."
+    },
+    {
+      "id": "NFR-21",
+      "title": "Deployment and environment separation",
+      "statement": "Development, test and live environments shall use separate databases or isolated projects, keys, gateway configuration and notification settings. Live releases shall contain no seeded demonstration accounts or simulated-success adapters.",
+      "verification": "Inspect a release deployment, configuration and signed package; verify that sandbox callbacks cannot settle live obligations and that test transactions are visibly labelled.",
+      "category": "Deployability",
+      "test": "TC-26",
+      "priority": "Must",
+      "status": "Unverified target / acceptance pending",
+      "sources": [
+        "scripts/validate-config.py",
+        "scripts/deploy-backend.sh",
+        "backend/functions/_shared/gateways.ts"
+      ],
+      "evidence_or_gap": "A real isolated staging project is deployed with public client configuration and no retained demonstration accounts. Production/merchant/device release separation remains pending."
+    },
+    {
+      "id": "NFR-22",
+      "title": "Locale and date consistency",
+      "statement": "The application shall use English as the baseline language, PKR as the baseline currency and Asia/Karachi for displayed local booking times while persisting timestamps in UTC. Dates and durations shall remain unambiguous across device timezone changes.",
+      "verification": "Book an interval using two devices set to different timezones; confirm that both resolve to the same resource interval and show explicit local time and currency.",
+      "category": "Localisation",
+      "test": "TC-06, TC-25",
+      "priority": "Must",
+      "status": "Unverified target / acceptance pending",
+      "sources": [
+        "app/lib/core/domain.dart",
+        "database/helpers.sql",
+        "app/test/domain_test.dart"
+      ],
+      "evidence_or_gap": "CI 34 passed Flutter money/time/PKT and interval regressions. Full cross-device timezone/date journeys remain pending."
+    },
+    {
+      "id": "NFR-23",
+      "title": "Atomic reservation integrity",
+      "statement": "Overlapping capacity claims for a resource shall never exceed its declared capacity, including valid pending holds and combined-resource reservations. Conflict enforcement shall be transactional and remain effective under simultaneous requests, retries and administrator operations.",
+      "verification": "Run at least 30 parallel conflicting requests and approvals for a unit of capacity one, then repeat for multiple units and combined resources. Confirm zero overbooking and no partial combined claims.",
+      "category": "Concurrency",
+      "test": "TC-07",
+      "priority": "Must",
+      "status": "Unverified target / acceptance pending",
+      "sources": [
+        "database/helpers.sql",
+        "database/mutate_api.sql",
+        "backend/test/domain.test.js"
+      ],
+      "evidence_or_gap": "CI 34 database job passed actual isolated 30-way transactional booking contention and combined-claim checks; whole pilot-load/transaction lifecycle acceptance remains pending."
+    },
+    {
+      "id": "NFR-24",
+      "title": "Release verification",
+      "statement": "Before an external pilot, all Must requirement acceptance tests shall pass and there shall be no unresolved critical or high-severity defects affecting authorisation, data privacy, reservations, payment integrity or restriction clearance. Results and approved deferrals shall be recorded against requirement IDs.",
+      "verification": "Review the test evidence and traceability matrix, authorised security checks and defect register; approve release only when the documented exit criteria are satisfied.",
+      "category": "Quality assurance",
+      "test": "TC-26",
+      "priority": "Must",
+      "status": "Release blocked",
+      "sources": [
+        "docs/RELEASE_GATES.md",
+        "docs/REQUIREMENT_COVERAGE.md"
+      ],
+      "evidence_or_gap": "BLOCKED: acceptance, security, integration, signed build and all Must exit criteria have not passed."
+    }
+  ]
+}

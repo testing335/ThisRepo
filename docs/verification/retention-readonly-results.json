@@ -1,0 +1,160 @@
+{
+  "date": "2026-10-10",
+  "environment": "park-n-charge-staging, PostgreSQL 17",
+  "method": "Read-only synthetic CTE evaluation; no schema or data mutations",
+  "count": 25,
+  "passed": 25,
+  "failed": 0,
+  "results": [
+    {
+      "name": "appeal at exact deadline releases hold",
+      "expected": false,
+      "held": false,
+      "passed": true
+    },
+    {
+      "name": "case file preserves its own case",
+      "expected": true,
+      "held": true,
+      "passed": true
+    },
+    {
+      "name": "direct unresolved message",
+      "expected": true,
+      "held": true,
+      "passed": true
+    },
+    {
+      "name": "entity types protect against UUID collision",
+      "expected": false,
+      "held": false,
+      "passed": true
+    },
+    {
+      "name": "expired decided appeal releases evidence",
+      "expected": false,
+      "held": false,
+      "passed": true
+    },
+    {
+      "name": "expired resolved case",
+      "expected": false,
+      "held": false,
+      "passed": true
+    },
+    {
+      "name": "listing photo preserves booking case",
+      "expected": true,
+      "held": true,
+      "passed": true
+    },
+    {
+      "name": "listing revision maps to reported listing",
+      "expected": true,
+      "held": true,
+      "passed": true
+    },
+    {
+      "name": "message held by account consumer",
+      "expected": true,
+      "held": true,
+      "passed": true
+    },
+    {
+      "name": "message held by account provider",
+      "expected": true,
+      "held": true,
+      "passed": true
+    },
+    {
+      "name": "message held by booking booking",
+      "expected": true,
+      "held": true,
+      "passed": true
+    },
+    {
+      "name": "message held by completion booking",
+      "expected": true,
+      "held": true,
+      "passed": true
+    },
+    {
+      "name": "message held by listing listing",
+      "expected": true,
+      "held": true,
+      "passed": true
+    },
+    {
+      "name": "message held by payment payment",
+      "expected": true,
+      "held": true,
+      "passed": true
+    },
+    {
+      "name": "message held by review review",
+      "expected": true,
+      "held": true,
+      "passed": true
+    },
+    {
+      "name": "missing approved policy fails closed",
+      "expected": true,
+      "held": true,
+      "passed": true
+    },
+    {
+      "name": "old pending appeal preserves evidence",
+      "expected": true,
+      "held": true,
+      "passed": true
+    },
+    {
+      "name": "ordinary message unheld",
+      "expected": false,
+      "held": false,
+      "passed": true
+    },
+    {
+      "name": "provider identity preserves booking case",
+      "expected": true,
+      "held": true,
+      "passed": true
+    },
+    {
+      "name": "recent resolution of old case",
+      "expected": true,
+      "held": true,
+      "passed": true
+    },
+    {
+      "name": "recently decided old appeal preserves evidence",
+      "expected": true,
+      "held": true,
+      "passed": true
+    },
+    {
+      "name": "reported second message in booking conversation holds context",
+      "expected": true,
+      "held": true,
+      "passed": true
+    },
+    {
+      "name": "resolved case at exact deadline releases hold",
+      "expected": false,
+      "held": false,
+      "passed": true
+    },
+    {
+      "name": "unknown subject does not match another case",
+      "expected": false,
+      "held": false,
+      "passed": true
+    },
+    {
+      "name": "unrelated conversation unheld",
+      "expected": false,
+      "held": false,
+      "passed": true
+    }
+  ]
+}

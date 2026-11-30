@@ -1,0 +1,11 @@
+{
+  "SUPABASE_URL": "",
+  "SUPABASE_PUBLISHABLE_KEY": "",
+  "GOOGLE_MAPS_ANDROID_KEY": "",
+  "GOOGLE_MAPS_WEB_KEY": "",
+  "ROUTING_BASE_URL": "https://routing.openstreetmap.de/routed-car/route/v1/driving",
+  "FIREBASE_API_KEY": "",
+  "FIREBASE_APP_ID": "",
+  "FIREBASE_SENDER_ID": "",
+  "FIREBASE_PROJECT_ID": ""
+}

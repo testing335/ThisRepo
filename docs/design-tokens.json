@@ -1,0 +1,36 @@
+{
+  "colors": {
+    "darkCanvas": "#070B0B",
+    "darkSurface": "#111919",
+    "darkSurfaceElevated": "#162221",
+    "darkHairline": "#213130",
+    "darkTeal": "#1FD1B8",
+    "darkDeepTeal": "#0E4D45",
+    "darkLime": "#C6F454",
+    "darkLimeSoft": "#172B17",
+    "darkAmberSoft": "#2A1E0E",
+    "darkAmberInk": "#F7BA52",
+    "drawerTeal": "#0A1514",
+    "coralLogout": "#FF7A6B",
+    "darkInk": "#F2F7F6",
+    "darkMuted": "#94ABA7",
+    "lightCanvas": "#F6F8F7",
+    "lightPrimary": "#0A3D37",
+    "error": "#FF8F85"
+  },
+  "typography": {
+    "family": "Inter",
+    "display": 32,
+    "headline": 26,
+    "screenTitle": 21,
+    "section": 18,
+    "body": 15.5,
+    "support": 14,
+    "metadata": 12
+  },
+  "spacing": [4, 8, 12, 16, 20, 24, 32, 48],
+  "radii": [10, 12, 16, 24, 28],
+  "mobile": {"width": 390, "height": 844, "sideMargin": 20},
+  "admin": {"width": 1440, "height": 1024, "sidebar": 240},
+  "controls": {"buttonHeight": 52, "fieldHeight": 50, "minimumTouchTarget": 48}
+}

@@ -1,0 +1,21 @@
+{
+  "approved": false,
+  "environment": "sandbox",
+  "document_sha256": "",
+  "authentication": "basic",
+  "initiate": {
+    "url": "",
+    "request": {},
+    "response": {
+      "status": "",
+      "reference": "",
+      "amount": "",
+      "amount_unit": "minor",
+      "currency": "",
+      "transaction_id": "",
+      "values": {"paid": [], "failed": [], "pending": [], "reversed": []}
+    }
+  },
+  "inquiry": {"url": "", "request": {}, "response": {}},
+  "refund": {"url": "", "request": {}, "response": {}}
+}

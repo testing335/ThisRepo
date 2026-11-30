@@ -1,0 +1,2 @@
+Public client configuration validated; no values printed.
+Flutter 3.44.0 is required; no Android files were generated.

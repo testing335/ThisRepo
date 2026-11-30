@@ -1,0 +1,90 @@
+name: Build Demo APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-apk:
+    name: Compile Android Demo APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Flutter 3.47.6
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.47.6'
+          channel: stable
+          cache: true
+
+      - name: Bootstrap Android project
+        run: bash scripts/bootstrap-android.sh
+
+      - name: Generate build configuration
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_PUBLISHABLE_KEY: ${{ secrets.SUPABASE_PUBLISHABLE_KEY }}
+          GOOGLE_MAPS_ANDROID_KEY: ${{ secrets.GOOGLE_MAPS_ANDROID_KEY }}
+        run: |
+          python3 - <<'PY'
+          import json, os, pathlib
+          cfg = json.loads(pathlib.Path('app/config.staging.json').read_text(encoding='utf-8'))
+          for key in ('SUPABASE_URL', 'SUPABASE_PUBLISHABLE_KEY', 'GOOGLE_MAPS_ANDROID_KEY'):
+              val = os.environ.get(key, '').strip()
+              if val:
+                  cfg[key] = val
+          out = pathlib.Path('app/config.ci.json')
+          out.write_text(json.dumps(cfg, indent=2) + '\n', encoding='utf-8')
+          PY
+          python3 scripts/validate-config.py app/config.ci.json debug
+
+      - name: Install Flutter dependencies
+        working-directory: app
+        run: flutter pub get
+
+      - name: Analyze Dart code
+        working-directory: app
+        run: flutter analyze --fatal-infos
+
+      - name: Build Android Demo APK
+        working-directory: app
+        run: flutter build apk --debug --dart-define-from-file=config.ci.json
+
+      - name: Verify APK integrity
+        run: |
+          cp app/build/app/outputs/flutter-apk/app-debug.apk Park-N-Charge-demo.apk
+          python3 - <<'APK'
+          import hashlib, pathlib, zipfile
+          apk = pathlib.Path('Park-N-Charge-demo.apk')
+          with zipfile.ZipFile(apk) as pkg:
+              assert pkg.testzip() is None
+              names = set(pkg.namelist())
+              assert {'AndroidManifest.xml', 'classes.dex'} <= names
+          print('APK size (MB):', round(apk.stat().st_size / (1024 * 1024), 2))
+          print('APK SHA256:', hashlib.sha256(apk.read_bytes()).hexdigest())
+          APK
+
+      - name: Upload Park-N-Charge-demo.apk
+        uses: actions/upload-artifact@v4
+        with:
+          name: Park-N-Charge-demo-apk
+          path: Park-N-Charge-demo.apk
+          retention-days: 30
+          if-no-files-found: error

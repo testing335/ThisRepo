@@ -1,0 +1,104 @@
+{
+  "executed_at_utc": "2026-10-06T21:07:24.455781+00:00",
+  "node_tests": {
+    "tests": 18,
+    "passed": 18,
+    "failed": 0,
+    "report": "node-tests.tap",
+    "shared_domain_line_coverage_percent": 100,
+    "all_loaded_backend_line_coverage_percent": 77.17
+  },
+  "source_checks": "passed",
+  "android_xml_syntax": "passed",
+  "python_script_syntax": "passed",
+  "flutter_analysis": {
+    "result": "passed, no issues",
+    "flutter_version": "3.47.6",
+    "dart_version": "3.13",
+    "run_id": 37902338002,
+    "fatal_infos": true
+  },
+  "flutter_tests": {
+    "tests": 10,
+    "passed": 10,
+    "failed": 0,
+    "run_id": 37902338002,
+    "scope": "unit rules and light/dark core widget layouts; not device or complete journey acceptance"
+  },
+  "postgresql_tests": {
+    "passed": 69,
+    "failed": 0,
+    "run_id": 37902338002,
+    "environment": "isolated Supabase CI database; hosted staging previously passed the same 69 assertions",
+    "hosted_staging_project": "sconbubqesqqyggxaghn",
+    "fixtures_rolled_back": true
+  },
+  "device_tests": {
+    "result": "passed; native integration APK compiled, installed and launched on both emulators",
+    "run_id": 37902338002,
+    "test_cases_per_api": 1,
+    "api_29_job": 113727566878,
+    "api_29_duration": "11m 50s",
+    "api_36_job": 113727566652,
+    "api_36_duration": "13m 45s",
+    "api_levels": [
+      29,
+      36
+    ],
+    "scope": "configured signed-out startup, login/signup/reset navigation and stale-validation regression in light/dark; no account creation, recovery email, authenticated role journey or merchant call"
+  },
+  "android_build": {
+    "result": "passed; actual staging debug APK uploaded",
+    "run_id": 37902338002,
+    "commit": "b3493042d639ee91ddcbedb7a42fa5615a007133",
+    "artifact_name": "park-n-charge-staging-debug-apk",
+    "artifact_size_display": "84 MB",
+    "artifact_zip_sha256": "2e1e941372fc86e8e458af5128ab3d6981c1529f33c2c89b2a053d83fe51bca6",
+    "raw_apk_sha256": "3f2d405a38ea3183cdc4058b833a1706119ebc299435a90bf0e03cc151b8879d",
+    "raw_apk_bytes": 184349018,
+    "package": "pk.parkncharge.app",
+    "version_name": "1.0.0",
+    "version_code": 1,
+    "minimum_sdk": 29,
+    "target_sdk": 36,
+    "signature_scheme_v2_verified": true,
+    "debug_certificate_sha256": "3fed4b1e9f88db9b3c62607fc28a3fb8251468e70397b807c30edd8917bf0ceb",
+    "release_signed": false
+  },
+  "deployed_project": "sconbubqesqqyggxaghn",
+  "toolchain_absent": [
+    "flutter",
+    "dart",
+    "adb",
+    "gradle",
+    "javac",
+    "supabase",
+    "docker",
+    "psql"
+  ],
+  "updated_at_utc": "2026-10-09T08:17:00Z",
+  "active_edge_functions": 6,
+  "default_fee_basis_points": 500,
+  "default_fine_minor": 20000,
+  "github": {
+    "repository": "Musa-Ali-7/Park-N-Charge",
+    "private": true,
+    "owner_confirmed_private_switch_and_source_upload": true,
+    "source_commit": "366e470f6de449a40bdf8f5510cf4434c0b31f48",
+    "tested_workflow_commit": "b3493042d639ee91ddcbedb7a42fa5615a007133",
+    "source_storage": "original archive plus checksummed cumulative git patch inside workflow; CI exports expanded resolved source",
+    "artifact_download": "Cloud browser URL policy rejected artifact download; use repository Actions artifact page"
+  },
+  "administrator_web_build": {
+    "result": "passed",
+    "run_id": 37902338002,
+    "browser_acceptance": "not run"
+  },
+  "staging_security_advisor": {
+    "checked_at_utc": "2026-10-09T08:02:57Z",
+    "project_status": "ACTIVE_HEALTHY",
+    "warn_error_findings": 0,
+    "info_findings": 39,
+    "scope": "RLS-enabled private tables intentionally have no direct client policies; guarded RPC access remains in place; not a full security audit"
+  }
+}

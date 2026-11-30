@@ -1,0 +1,1027 @@
+{
+  "executed_at_utc": "2026-10-07T03:41:42.269Z",
+  "project_ref": "sconbubqesqqyggxaghn",
+  "project_name": "park-n-charge-staging",
+  "region": "ap-south-1",
+  "quoted_cost": {
+    "amount": 0,
+    "currency": "USD",
+    "recurrence": "monthly",
+    "organisation": "Park N Charge"
+  },
+  "database_version": "17.11",
+  "tests": {
+    "passed": 69,
+    "failed": 0,
+    "suites": [
+      {
+        "suite": "security_and_rules",
+        "failed": 0,
+        "passed": 22,
+        "fixtures_rolled_back": true
+      },
+      {
+        "suite": "booking_payment_lifecycle",
+        "failed": 0,
+        "passed": 31,
+        "fixtures_rolled_back": true
+      },
+      {
+        "suite": "default_charges_versioning",
+        "failed": 0,
+        "passed": 16,
+        "fixtures_rolled_back": true
+      }
+    ]
+  },
+  "active_edge_functions": [
+    {
+      "name": "payments",
+      "id": "c1bab0d7-9b4c-4321-8a02-9750a92f9583",
+      "slug": "payments",
+      "status": "ACTIVE",
+      "version": 1,
+      "created_at": 1791344090327,
+      "updated_at": 1791344090327,
+      "verify_jwt": false,
+      "import_map": false,
+      "entrypoint_path": "file:///tmp/user_fn_sconbubqesqqyggxaghn_c1bab0d7-9b4c-4321-8a02-9750a92f9583_1/source/payments/index.ts",
+      "ezbr_sha256": "98492b3f2fb742897351ce84b507e999d2d9417fb53e1f253e8d93998317f950"
+    },
+    {
+      "name": "files",
+      "id": "bec777db-0550-4cbf-8701-a4e062abfd1b",
+      "slug": "files",
+      "status": "ACTIVE",
+      "version": 1,
+      "created_at": 1791344110717,
+      "updated_at": 1791344110717,
+      "verify_jwt": false,
+      "import_map": false,
+      "entrypoint_path": "file:///tmp/user_fn_sconbubqesqqyggxaghn_bec777db-0550-4cbf-8701-a4e062abfd1b_1/source/files/index.ts",
+      "ezbr_sha256": "2c2185569cad7d45213e2d4c13821255b2e875b90c3803a5eac03fc9d634109c"
+    },
+    {
+      "name": "routes",
+      "id": "064979b2-6ad6-4c96-a88a-c5aaa449b6ec",
+      "slug": "routes",
+      "status": "ACTIVE",
+      "version": 1,
+      "created_at": 1791344100399,
+      "updated_at": 1791344100399,
+      "verify_jwt": false,
+      "import_map": false,
+      "entrypoint_path": "file:///tmp/user_fn_sconbubqesqqyggxaghn_064979b2-6ad6-4c96-a88a-c5aaa449b6ec_1/source/routes/index.ts",
+      "ezbr_sha256": "41a15944b653257e13971d53328913c6b54c6c0610ac999b1185113f8556fef1"
+    },
+    {
+      "name": "account",
+      "id": "2d4ce35b-cca3-44c2-8b9b-8af9970cfffb",
+      "slug": "account",
+      "status": "ACTIVE",
+      "version": 1,
+      "created_at": 1791344122648,
+      "updated_at": 1791344122648,
+      "verify_jwt": false,
+      "import_map": false,
+      "entrypoint_path": "file:///tmp/user_fn_sconbubqesqqyggxaghn_2d4ce35b-cca3-44c2-8b9b-8af9970cfffb_1/source/account/index.ts",
+      "ezbr_sha256": "4b6215585a2585ede369397eb2ca3827cdbf5df7e0f7013e6af0dce8311c9fc4"
+    },
+    {
+      "name": "notifications",
+      "id": "0a32a639-ef6c-46d3-b530-062e92389424",
+      "slug": "notifications",
+      "status": "ACTIVE",
+      "version": 1,
+      "created_at": 1791344133590,
+      "updated_at": 1791344133590,
+      "verify_jwt": false,
+      "import_map": false,
+      "entrypoint_path": "file:///tmp/user_fn_sconbubqesqqyggxaghn_0a32a639-ef6c-46d3-b530-062e92389424_1/source/notifications/index.ts",
+      "ezbr_sha256": "38110a1ed5b404145f37a081a32451fc214ba3f4567e22f2fa4f16a35a2b662f"
+    },
+    {
+      "name": "settlements",
+      "id": "d13f613b-6eb3-481b-89ee-c9441f3888f9",
+      "slug": "settlements",
+      "status": "ACTIVE",
+      "version": 1,
+      "created_at": 1791344143428,
+      "updated_at": 1791344143428,
+      "verify_jwt": false,
+      "import_map": false,
+      "entrypoint_path": "file:///tmp/user_fn_sconbubqesqqyggxaghn_d13f613b-6eb3-481b-89ee-c9441f3888f9_1/source/settlements/index.ts",
+      "ezbr_sha256": "bbd476df230e8e518367047d09b69763219a1f8c131acbbfafa9b1cde857a430"
+    }
+  ],
+  "security_advisors": [
+    {
+      "name": "rls_enabled_no_policy",
+      "title": "RLS Enabled No Policy",
+      "level": "INFO",
+      "facing": "EXTERNAL",
+      "categories": [
+        "SECURITY"
+      ],
+      "description": "Detects cases where row level security (RLS) has been enabled on a table but no RLS policies have been created.",
+      "remediation": "https://supabase.com/docs/guides/database/database-linter?lint=0008_rls_enabled_no_policy",
+      "count": 39,
+      "findings": [
+        {
+          "detail": "Table \\`private.adjustments\\` has RLS enabled, but no policies exist",
+          "metadata": {
+            "name": "adjustments",
+            "type": "table",
+            "schema": "private"
+          },
+          "observed_at": "2026-10-07T03:36:51.702Z"
+        },
+        {
+          "detail": "Table \\`private.admin_roles\\` has RLS enabled, but no policies exist",
+          "metadata": {
+            "name": "admin_roles",
+            "type": "table",
+            "schema": "private"
+          },
+          "observed_at": "2026-10-07T03:36:51.702Z"
+        },
+        {
+          "detail": "Table \\`private.appeals\\` has RLS enabled, but no policies exist",
+          "metadata": {
+            "name": "appeals",
+            "type": "table",
+            "schema": "private"
+          },
+          "observed_at": "2026-10-07T03:36:51.702Z"
+        },
+        {
+          "detail": "Table \\`private.audit\\` has RLS enabled, but no policies exist",
+          "metadata": {
+            "name": "audit",
+            "type": "table",
+            "schema": "private"
+          },
+          "observed_at": "2026-10-07T03:36:51.702Z"
+        },
+        {
+          "detail": "Table \\`private.blackouts\\` has RLS enabled, but no policies exist",
+          "metadata": {
+            "name": "blackouts",
+            "type": "table",
+            "schema": "private"
+          },
+          "observed_at": "2026-10-07T03:36:51.702Z"
+        },
+        {
+          "detail": "Table \\`private.booking_events\\` has RLS enabled, but no policies exist",
+          "metadata": {
+            "name": "booking_events",
+            "type": "table",
+            "schema": "private"
+          },
+          "observed_at": "2026-10-07T03:36:51.702Z"
+        },
+        {
+          "detail": "Table \\`private.bookings\\` has RLS enabled, but no policies exist",
+          "metadata": {
+            "name": "bookings",
+            "type": "table",
+            "schema": "private"
+          },
+          "observed_at": "2026-10-07T03:36:51.702Z"
+        },
+        {
+          "detail": "Table \\`private.case_events\\` has RLS enabled, but no policies exist",
+          "metadata": {
+            "name": "case_events",
+            "type": "table",
+            "schema": "private"
+          },
+          "observed_at": "2026-10-07T03:36:51.702Z"
+        },
+        {
+          "detail": "Table \\`private.cases\\` has RLS enabled, but no policies exist",
+          "metadata": {
+            "name": "cases",
+            "type": "table",
+            "schema": "private"
+          },
+          "observed_at": "2026-10-07T03:36:51.702Z"
+        },
+        {
+          "detail": "Table \\`private.claims\\` has RLS enabled, but no policies exist",
+          "metadata": {
+            "name": "claims",
+            "type": "table",
+            "schema": "private"
+          },
+          "observed_at": "2026-10-07T03:36:51.702Z"
+        },
+        {
+          "detail": "Table \\`private.conversations\\` has RLS enabled, but no policies exist",
+          "metadata": {
+            "name": "conversations",
+            "type": "table",
+            "schema": "private"
+          },
+          "observed_at": "2026-10-07T03:36:51.702Z"
+        },
+        {
+          "detail": "Table \\`private.data_requests\\` has RLS enabled, but no policies exist",
+          "metadata": {
+            "name": "data_requests",
+            "type": "table",
+            "schema": "private"
+          },
+          "observed_at": "2026-10-07T03:36:51.702Z"
+        },
+        {
+          "detail": "Table \\`private.device_tokens\\` has RLS enabled, but no policies exist",
+          "metadata": {
+            "name": "device_tokens",
+            "type": "table",
+            "schema": "private"
+          },
+          "observed_at": "2026-10-07T03:36:51.702Z"
+        },
+        {
+          "detail": "Table \\`private.earnings\\` has RLS enabled, but no policies exist",
+          "metadata": {
+            "name": "earnings",
+            "type": "table",
+            "schema": "private"
+          },
+          "observed_at": "2026-10-07T03:36:51.702Z"
+        },
+        {
+          "detail": "Table \\`private.favourites\\` has RLS enabled, but no policies exist",
+          "metadata": {
+            "name": "favourites",
+            "type": "table",
+            "schema": "private"
+          },
+          "observed_at": "2026-10-07T03:36:51.702Z"
+        },
+        {
+          "detail": "Table \\`private.files\\` has RLS enabled, but no policies exist",
+          "metadata": {
+            "name": "files",
+            "type": "table",
+            "schema": "private"
+          },
+          "observed_at": "2026-10-07T03:36:51.702Z"
+        },
+        {
+          "detail": "Table \\`private.listing_resources\\` has RLS enabled, but no policies exist",
+          "metadata": {
+            "name": "listing_resources",
+            "type": "table",
+            "schema": "private"
+          },
+          "observed_at": "2026-10-07T03:36:51.702Z"
+        },
+        {
+          "detail": "Table \\`private.listing_revisions\\` has RLS enabled, but no policies exist",
+          "metadata": {
+            "name": "listing_revisions",
+            "type": "table",
+            "schema": "private"
+          },
+          "observed_at": "2026-10-07T03:36:51.702Z"
+        },
+        {
+          "detail": "Table \\`private.listings\\` has RLS enabled, but no policies exist",
+          "metadata": {
+            "name": "listings",
+            "type": "table",
+            "schema": "private"
+          },
+          "observed_at": "2026-10-07T03:36:51.702Z"
+        },
+        {
+          "detail": "Table \\`private.messages\\` has RLS enabled, but no policies exist",
+          "metadata": {
+            "name": "messages",
+            "type": "table",
+            "schema": "private"
+          },
+          "observed_at": "2026-10-07T03:36:51.702Z"
+        },
+        {
+          "detail": "Table \\`private.obligations\\` has RLS enabled, but no policies exist",
+          "metadata": {
+            "name": "obligations",
+            "type": "table",
+            "schema": "private"
+          },
+          "observed_at": "2026-10-07T03:36:51.702Z"
+        },
+        {
+          "detail": "Table \\`private.payment_attempts\\` has RLS enabled, but no policies exist",
+          "metadata": {
+            "name": "payment_attempts",
+            "type": "table",
+            "schema": "private"
+          },
+          "observed_at": "2026-10-07T03:36:51.702Z"
+        },
+        {
+          "detail": "Table \\`private.policy_versions\\` has RLS enabled, but no policies exist",
+          "metadata": {
+            "name": "policy_versions",
+            "type": "table",
+            "schema": "private"
+          },
+          "observed_at": "2026-10-07T03:36:51.702Z"
+        },
+        {
+          "detail": "Table \\`private.profiles\\` has RLS enabled, but no policies exist",
+          "metadata": {
+            "name": "profiles",
+            "type": "table",
+            "schema": "private"
+          },
+          "observed_at": "2026-10-07T03:36:51.702Z"
+        },
+        {
+          "detail": "Table \\`private.provider_application_revisions\\` has RLS enabled, but no policies exist",
+          "metadata": {
+            "name": "provider_application_revisions",
+            "type": "table",
+            "schema": "private"
+          },
+          "observed_at": "2026-10-07T03:36:51.702Z"
+        },
+        {
+          "detail": "Table \\`private.provider_applications\\` has RLS enabled, but no policies exist",
+          "metadata": {
+            "name": "provider_applications",
+            "type": "table",
+            "schema": "private"
+          },
+          "observed_at": "2026-10-07T03:36:51.702Z"
+        },
+        {
+          "detail": "Table \\`private.provider_payout_destinations\\` has RLS enabled, but no policies exist",
+          "metadata": {
+            "name": "provider_payout_destinations",
+            "type": "table",
+            "schema": "private"
+          },
+          "observed_at": "2026-10-07T03:36:51.702Z"
+        },
+        {
+          "detail": "Table \\`private.push_outbox\\` has RLS enabled, but no policies exist",
+          "metadata": {
+            "name": "push_outbox",
+            "type": "table",
+            "schema": "private"
+          },
+          "observed_at": "2026-10-07T03:36:51.702Z"
+        },
+        {
+          "detail": "Table \\`private.quotes\\` has RLS enabled, but no policies exist",
+          "metadata": {
+            "name": "quotes",
+            "type": "table",
+            "schema": "private"
+          },
+          "observed_at": "2026-10-07T03:36:51.702Z"
+        },
+        {
+          "detail": "Table \\`private.rate_windows\\` has RLS enabled, but no policies exist",
+          "metadata": {
+            "name": "rate_windows",
+            "type": "table",
+            "schema": "private"
+          },
+          "observed_at": "2026-10-07T03:36:51.702Z"
+        },
+        {
+          "detail": "Table \\`private.reminders\\` has RLS enabled, but no policies exist",
+          "metadata": {
+            "name": "reminders",
+            "type": "table",
+            "schema": "private"
+          },
+          "observed_at": "2026-10-07T03:36:51.702Z"
+        },
+        {
+          "detail": "Table \\`private.request_cache\\` has RLS enabled, but no policies exist",
+          "metadata": {
+            "name": "request_cache",
+            "type": "table",
+            "schema": "private"
+          },
+          "observed_at": "2026-10-07T03:36:51.702Z"
+        },
+        {
+          "detail": "Table \\`private.resources\\` has RLS enabled, but no policies exist",
+          "metadata": {
+            "name": "resources",
+            "type": "table",
+            "schema": "private"
+          },
+          "observed_at": "2026-10-07T03:36:51.702Z"
+        },
+        {
+          "detail": "Table \\`private.restrictions\\` has RLS enabled, but no policies exist",
+          "metadata": {
+            "name": "restrictions",
+            "type": "table",
+            "schema": "private"
+          },
+          "observed_at": "2026-10-07T03:36:51.702Z"
+        },
+        {
+          "detail": "Table \\`private.reviews\\` has RLS enabled, but no policies exist",
+          "metadata": {
+            "name": "reviews",
+            "type": "table",
+            "schema": "private"
+          },
+          "observed_at": "2026-10-07T03:36:51.702Z"
+        },
+        {
+          "detail": "Table \\`private.runtime_config\\` has RLS enabled, but no policies exist",
+          "metadata": {
+            "name": "runtime_config",
+            "type": "table",
+            "schema": "private"
+          },
+          "observed_at": "2026-10-07T03:36:51.702Z"
+        },
+        {
+          "detail": "Table \\`private.settlement_earnings\\` has RLS enabled, but no policies exist",
+          "metadata": {
+            "name": "settlement_earnings",
+            "type": "table",
+            "schema": "private"
+          },
+          "observed_at": "2026-10-07T03:36:51.702Z"
+        },
+        {
+          "detail": "Table \\`private.settlements\\` has RLS enabled, but no policies exist",
+          "metadata": {
+            "name": "settlements",
+            "type": "table",
+            "schema": "private"
+          },
+          "observed_at": "2026-10-07T03:36:51.702Z"
+        },
+        {
+          "detail": "Table \\`private.vehicles\\` has RLS enabled, but no policies exist",
+          "metadata": {
+            "name": "vehicles",
+            "type": "table",
+            "schema": "private"
+          },
+          "observed_at": "2026-10-07T03:36:51.702Z"
+        }
+      ]
+    }
+  ],
+  "performance_advisors": [
+    {
+      "name": "unused_index",
+      "title": "Unused Index",
+      "level": "INFO",
+      "facing": "EXTERNAL",
+      "categories": [
+        "PERFORMANCE"
+      ],
+      "description": "Detects if an index has never been used and may be a candidate for removal.",
+      "remediation": "https://supabase.com/docs/guides/database/database-linter?lint=0005_unused_index",
+      "count": 58,
+      "findings": [
+        {
+          "detail": "Index \\`policy_versions_approved_by_fkey_idx\\` on table \\`private.policy_versions\\` has not been used",
+          "metadata": {
+            "name": "policy_versions",
+            "type": "table",
+            "schema": "private"
+          },
+          "observed_at": "2026-10-07T03:36:53.812Z"
+        },
+        {
+          "detail": "Index \\`provider_applications_reviewed_by_fkey_idx\\` on table \\`private.provider_applications\\` has not been used",
+          "metadata": {
+            "name": "provider_applications",
+            "type": "table",
+            "schema": "private"
+          },
+          "observed_at": "2026-10-07T03:36:53.812Z"
+        },
+        {
+          "detail": "Index \\`provider_payout_destinations_approved_by_fkey_idx\\` on table \\`private.provider_payout_destinations\\` has not been used",
+          "metadata": {
+            "name": "provider_payout_destinations",
+            "type": "table",
+            "schema": "private"
+          },
+          "observed_at": "2026-10-07T03:36:53.812Z"
+        },
+        {
+          "detail": "Index \\`listings_approved_revision_fk_idx\\` on table \\`private.listings\\` has not been used",
+          "metadata": {
+            "name": "listings",
+            "type": "table",
+            "schema": "private"
+          },
+          "observed_at": "2026-10-07T03:36:53.812Z"
+        },
+        {
+          "detail": "Index \\`listing_revisions_reviewed_by_fkey_idx\\` on table \\`private.listing_revisions\\` has not been used",
+          "metadata": {
+            "name": "listing_revisions",
+            "type": "table",
+            "schema": "private"
+          },
+          "observed_at": "2026-10-07T03:36:53.812Z"
+        },
+        {
+          "detail": "Index \\`listing_resources_resource_id_fkey_idx\\` on table \\`private.listing_resources\\` has not been used",
+          "metadata": {
+            "name": "listing_resources",
+            "type": "table",
+            "schema": "private"
+          },
+          "observed_at": "2026-10-07T03:36:53.812Z"
+        },
+        {
+          "detail": "Index \\`vehicles_user_id_fkey_idx\\` on table \\`private.vehicles\\` has not been used",
+          "metadata": {
+            "name": "vehicles",
+            "type": "table",
+            "schema": "private"
+          },
+          "observed_at": "2026-10-07T03:36:53.812Z"
+        },
+        {
+          "detail": "Index \\`quotes_consumer_id_fkey_idx\\` on table \\`private.quotes\\` has not been used",
+          "metadata": {
+            "name": "quotes",
+            "type": "table",
+            "schema": "private"
+          },
+          "observed_at": "2026-10-07T03:36:53.812Z"
+        },
+        {
+          "detail": "Index \\`quotes_listing_id_fkey_idx\\` on table \\`private.quotes\\` has not been used",
+          "metadata": {
+            "name": "quotes",
+            "type": "table",
+            "schema": "private"
+          },
+          "observed_at": "2026-10-07T03:36:53.812Z"
+        },
+        {
+          "detail": "Index \\`quotes_policy_id_fkey_idx\\` on table \\`private.quotes\\` has not been used",
+          "metadata": {
+            "name": "quotes",
+            "type": "table",
+            "schema": "private"
+          },
+          "observed_at": "2026-10-07T03:36:53.812Z"
+        },
+        {
+          "detail": "Index \\`quotes_revision_id_fkey_idx\\` on table \\`private.quotes\\` has not been used",
+          "metadata": {
+            "name": "quotes",
+            "type": "table",
+            "schema": "private"
+          },
+          "observed_at": "2026-10-07T03:36:53.812Z"
+        },
+        {
+          "detail": "Index \\`quotes_vehicle_id_fkey_idx\\` on table \\`private.quotes\\` has not been used",
+          "metadata": {
+            "name": "quotes",
+            "type": "table",
+            "schema": "private"
+          },
+          "observed_at": "2026-10-07T03:36:53.812Z"
+        },
+        {
+          "detail": "Index \\`bookings_cancellation_actor_fkey_idx\\` on table \\`private.bookings\\` has not been used",
+          "metadata": {
+            "name": "bookings",
+            "type": "table",
+            "schema": "private"
+          },
+          "observed_at": "2026-10-07T03:36:53.812Z"
+        },
+        {
+          "detail": "Index \\`bookings_listing_id_fkey_idx\\` on table \\`private.bookings\\` has not been used",
+          "metadata": {
+            "name": "bookings",
+            "type": "table",
+            "schema": "private"
+          },
+          "observed_at": "2026-10-07T03:36:53.812Z"
+        },
+        {
+          "detail": "Index \\`bookings_policy_id_fkey_idx\\` on table \\`private.bookings\\` has not been used",
+          "metadata": {
+            "name": "bookings",
+            "type": "table",
+            "schema": "private"
+          },
+          "observed_at": "2026-10-07T03:36:53.812Z"
+        },
+        {
+          "detail": "Index \\`bookings_revision_id_fkey_idx\\` on table \\`private.bookings\\` has not been used",
+          "metadata": {
+            "name": "bookings",
+            "type": "table",
+            "schema": "private"
+          },
+          "observed_at": "2026-10-07T03:36:53.812Z"
+        },
+        {
+          "detail": "Index \\`bookings_vehicle_id_fkey_idx\\` on table \\`private.bookings\\` has not been used",
+          "metadata": {
+            "name": "bookings",
+            "type": "table",
+            "schema": "private"
+          },
+          "observed_at": "2026-10-07T03:36:53.812Z"
+        },
+        {
+          "detail": "Index \\`booking_events_actor_id_fkey_idx\\` on table \\`private.booking_events\\` has not been used",
+          "metadata": {
+            "name": "booking_events",
+            "type": "table",
+            "schema": "private"
+          },
+          "observed_at": "2026-10-07T03:36:53.812Z"
+        },
+        {
+          "detail": "Index \\`booking_events_booking_id_fkey_idx\\` on table \\`private.booking_events\\` has not been used",
+          "metadata": {
+            "name": "booking_events",
+            "type": "table",
+            "schema": "private"
+          },
+          "observed_at": "2026-10-07T03:36:53.812Z"
+        },
+        {
+          "detail": "Index \\`restrictions_cleared_by_fkey_idx\\` on table \\`private.restrictions\\` has not been used",
+          "metadata": {
+            "name": "restrictions",
+            "type": "table",
+            "schema": "private"
+          },
+          "observed_at": "2026-10-07T03:36:53.812Z"
+        },
+        {
+          "detail": "Index \\`restrictions_created_by_fkey_idx\\` on table \\`private.restrictions\\` has not been used",
+          "metadata": {
+            "name": "restrictions",
+            "type": "table",
+            "schema": "private"
+          },
+          "observed_at": "2026-10-07T03:36:53.812Z"
+        },
+        {
+          "detail": "Index \\`restrictions_policy_id_fkey_idx\\` on table \\`private.restrictions\\` has not been used",
+          "metadata": {
+            "name": "restrictions",
+            "type": "table",
+            "schema": "private"
+          },
+          "observed_at": "2026-10-07T03:36:53.812Z"
+        },
+        {
+          "detail": "Index \\`restrictions_user_id_fkey_idx\\` on table \\`private.restrictions\\` has not been used",
+          "metadata": {
+            "name": "restrictions",
+            "type": "table",
+            "schema": "private"
+          },
+          "observed_at": "2026-10-07T03:36:53.812Z"
+        },
+        {
+          "detail": "Index \\`appeals_restriction_id_fkey_idx\\` on table \\`private.appeals\\` has not been used",
+          "metadata": {
+            "name": "appeals",
+            "type": "table",
+            "schema": "private"
+          },
+          "observed_at": "2026-10-07T03:36:53.812Z"
+        },
+        {
+          "detail": "Index \\`appeals_reviewed_by_fkey_idx\\` on table \\`private.appeals\\` has not been used",
+          "metadata": {
+            "name": "appeals",
+            "type": "table",
+            "schema": "private"
+          },
+          "observed_at": "2026-10-07T03:36:53.812Z"
+        },
+        {
+          "detail": "Index \\`appeals_user_id_fkey_idx\\` on table \\`private.appeals\\` has not been used",
+          "metadata": {
+            "name": "appeals",
+            "type": "table",
+            "schema": "private"
+          },
+          "observed_at": "2026-10-07T03:36:53.812Z"
+        },
+        {
+          "detail": "Index \\`obligations_consumer_id_fkey_idx\\` on table \\`private.obligations\\` has not been used",
+          "metadata": {
+            "name": "obligations",
+            "type": "table",
+            "schema": "private"
+          },
+          "observed_at": "2026-10-07T03:36:53.812Z"
+        },
+        {
+          "detail": "Index \\`obligations_provider_id_fkey_idx\\` on table \\`private.obligations\\` has not been used",
+          "metadata": {
+            "name": "obligations",
+            "type": "table",
+            "schema": "private"
+          },
+          "observed_at": "2026-10-07T03:36:53.812Z"
+        },
+        {
+          "detail": "Index \\`payment_attempts_consumer_id_fkey_idx\\` on table \\`private.payment_attempts\\` has not been used",
+          "metadata": {
+            "name": "payment_attempts",
+            "type": "table",
+            "schema": "private"
+          },
+          "observed_at": "2026-10-07T03:36:53.812Z"
+        },
+        {
+          "detail": "Index \\`payment_attempts_obligation_id_fkey_idx\\` on table \\`private.payment_attempts\\` has not been used",
+          "metadata": {
+            "name": "payment_attempts",
+            "type": "table",
+            "schema": "private"
+          },
+          "observed_at": "2026-10-07T03:36:53.812Z"
+        },
+        {
+          "detail": "Index \\`earnings_provider_id_fkey_idx\\` on table \\`private.earnings\\` has not been used",
+          "metadata": {
+            "name": "earnings",
+            "type": "table",
+            "schema": "private"
+          },
+          "observed_at": "2026-10-07T03:36:53.812Z"
+        },
+        {
+          "detail": "Index \\`settlements_provider_id_fkey_idx\\` on table \\`private.settlements\\` has not been used",
+          "metadata": {
+            "name": "settlements",
+            "type": "table",
+            "schema": "private"
+          },
+          "observed_at": "2026-10-07T03:36:53.812Z"
+        },
+        {
+          "detail": "Index \\`settlements_recorded_by_fkey_idx\\` on table \\`private.settlements\\` has not been used",
+          "metadata": {
+            "name": "settlements",
+            "type": "table",
+            "schema": "private"
+          },
+          "observed_at": "2026-10-07T03:36:53.812Z"
+        },
+        {
+          "detail": "Index \\`adjustments_earning_id_fkey_idx\\` on table \\`private.adjustments\\` has not been used",
+          "metadata": {
+            "name": "adjustments",
+            "type": "table",
+            "schema": "private"
+          },
+          "observed_at": "2026-10-07T03:36:53.812Z"
+        },
+        {
+          "detail": "Index \\`reviews_consumer_id_fkey_idx\\` on table \\`private.reviews\\` has not been used",
+          "metadata": {
+            "name": "reviews",
+            "type": "table",
+            "schema": "private"
+          },
+          "observed_at": "2026-10-07T03:36:53.812Z"
+        },
+        {
+          "detail": "Index \\`reviews_provider_id_fkey_idx\\` on table \\`private.reviews\\` has not been used",
+          "metadata": {
+            "name": "reviews",
+            "type": "table",
+            "schema": "private"
+          },
+          "observed_at": "2026-10-07T03:36:53.812Z"
+        },
+        {
+          "detail": "Index \\`conversations_consumer_id_fkey_idx\\` on table \\`private.conversations\\` has not been used",
+          "metadata": {
+            "name": "conversations",
+            "type": "table",
+            "schema": "private"
+          },
+          "observed_at": "2026-10-07T03:36:53.812Z"
+        },
+        {
+          "detail": "Index \\`conversations_listing_id_fkey_idx\\` on table \\`private.conversations\\` has not been used",
+          "metadata": {
+            "name": "conversations",
+            "type": "table",
+            "schema": "private"
+          },
+          "observed_at": "2026-10-07T03:36:53.812Z"
+        },
+        {
+          "detail": "Index \\`conversations_provider_id_fkey_idx\\` on table \\`private.conversations\\` has not been used",
+          "metadata": {
+            "name": "conversations",
+            "type": "table",
+            "schema": "private"
+          },
+          "observed_at": "2026-10-07T03:36:53.812Z"
+        },
+        {
+          "detail": "Index \\`messages_sender_id_fkey_idx\\` on table \\`private.messages\\` has not been used",
+          "metadata": {
+            "name": "messages",
+            "type": "table",
+            "schema": "private"
+          },
+          "observed_at": "2026-10-07T03:36:53.812Z"
+        },
+        {
+          "detail": "Index \\`cases_assigned_to_fkey_idx\\` on table \\`private.cases\\` has not been used",
+          "metadata": {
+            "name": "cases",
+            "type": "table",
+            "schema": "private"
+          },
+          "observed_at": "2026-10-07T03:36:53.812Z"
+        },
+        {
+          "detail": "Index \\`cases_reporter_id_fkey_idx\\` on table \\`private.cases\\` has not been used",
+          "metadata": {
+            "name": "cases",
+            "type": "table",
+            "schema": "private"
+          },
+          "observed_at": "2026-10-07T03:36:53.812Z"
+        },
+        {
+          "detail": "Index \\`case_events_actor_id_fkey_idx\\` on table \\`private.case_events\\` has not been used",
+          "metadata": {
+            "name": "case_events",
+            "type": "table",
+            "schema": "private"
+          },
+          "observed_at": "2026-10-07T03:36:53.812Z"
+        },
+        {
+          "detail": "Index \\`case_events_case_id_fkey_idx\\` on table \\`private.case_events\\` has not been used",
+          "metadata": {
+            "name": "case_events",
+            "type": "table",
+            "schema": "private"
+          },
+          "observed_at": "2026-10-07T03:36:53.812Z"
+        },
+        {
+          "detail": "Index \\`files_owner_id_fkey_idx\\` on table \\`private.files\\` has not been used",
+          "metadata": {
+            "name": "files",
+            "type": "table",
+            "schema": "private"
+          },
+          "observed_at": "2026-10-07T03:36:53.812Z"
+        },
+        {
+          "detail": "Index \\`favourites_listing_id_fkey_idx\\` on table \\`private.favourites\\` has not been used",
+          "metadata": {
+            "name": "favourites",
+            "type": "table",
+            "schema": "private"
+          },
+          "observed_at": "2026-10-07T03:36:53.812Z"
+        },
+        {
+          "detail": "Index \\`data_requests_user_id_fkey_idx\\` on table \\`private.data_requests\\` has not been used",
+          "metadata": {
+            "name": "data_requests",
+            "type": "table",
+            "schema": "private"
+          },
+          "observed_at": "2026-10-07T03:36:53.812Z"
+        },
+        {
+          "detail": "Index \\`device_tokens_user_id_fkey_idx\\` on table \\`private.device_tokens\\` has not been used",
+          "metadata": {
+            "name": "device_tokens",
+            "type": "table",
+            "schema": "private"
+          },
+          "observed_at": "2026-10-07T03:36:53.812Z"
+        },
+        {
+          "detail": "Index \\`resources_owner_idx\\` on table \\`private.resources\\` has not been used",
+          "metadata": {
+            "name": "resources",
+            "type": "table",
+            "schema": "private"
+          },
+          "observed_at": "2026-10-07T03:36:53.812Z"
+        },
+        {
+          "detail": "Index \\`listing_location_idx\\` on table \\`private.listing_revisions\\` has not been used",
+          "metadata": {
+            "name": "listing_revisions",
+            "type": "table",
+            "schema": "private"
+          },
+          "observed_at": "2026-10-07T03:36:53.812Z"
+        },
+        {
+          "detail": "Index \\`listing_review_idx\\` on table \\`private.listing_revisions\\` has not been used",
+          "metadata": {
+            "name": "listing_revisions",
+            "type": "table",
+            "schema": "private"
+          },
+          "observed_at": "2026-10-07T03:36:53.812Z"
+        },
+        {
+          "detail": "Index \\`listings_owner_idx\\` on table \\`private.listings\\` has not been used",
+          "metadata": {
+            "name": "listings",
+            "type": "table",
+            "schema": "private"
+          },
+          "observed_at": "2026-10-07T03:36:53.812Z"
+        },
+        {
+          "detail": "Index \\`bookings_consumer_idx\\` on table \\`private.bookings\\` has not been used",
+          "metadata": {
+            "name": "bookings",
+            "type": "table",
+            "schema": "private"
+          },
+          "observed_at": "2026-10-07T03:36:53.812Z"
+        },
+        {
+          "detail": "Index \\`bookings_provider_idx\\` on table \\`private.bookings\\` has not been used",
+          "metadata": {
+            "name": "bookings",
+            "type": "table",
+            "schema": "private"
+          },
+          "observed_at": "2026-10-07T03:36:53.812Z"
+        },
+        {
+          "detail": "Index \\`bookings_state_idx\\` on table \\`private.bookings\\` has not been used",
+          "metadata": {
+            "name": "bookings",
+            "type": "table",
+            "schema": "private"
+          },
+          "observed_at": "2026-10-07T03:36:53.812Z"
+        },
+        {
+          "detail": "Index \\`messages_thread_idx\\` on table \\`private.messages\\` has not been used",
+          "metadata": {
+            "name": "messages",
+            "type": "table",
+            "schema": "private"
+          },
+          "observed_at": "2026-10-07T03:36:53.812Z"
+        },
+        {
+          "detail": "Index \\`pnc_events_user_idx\\` on table \\`public.pnc_events\\` has not been used",
+          "metadata": {
+            "name": "pnc_events",
+            "type": "table",
+            "schema": "public"
+          },
+          "observed_at": "2026-10-07T03:36:53.812Z"
+        },
+        {
+          "detail": "Index \\`audit_time_idx\\` on table \\`private.audit\\` has not been used",
+          "metadata": {
+            "name": "audit",
+            "type": "table",
+            "schema": "private"
+          },
+          "observed_at": "2026-10-07T03:36:53.812Z"
+        }
+      ]
+    }
+  ],
+  "default_policy": {
+    "fee_basis_points": 500,
+    "cancellation_fine_minor": 20000
+  },
+  "limits": "SQL/RPC regressions only; no live gateway, Edge HTTP, Flutter, device or signed-release acceptance."
+}

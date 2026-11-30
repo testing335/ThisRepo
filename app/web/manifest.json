@@ -1,0 +1,9 @@
+{
+  "name": "Park N Charge",
+  "short_name": "Park N Charge",
+  "start_url": ".",
+  "display": "standalone",
+  "background_color": "#070B0B",
+  "theme_color": "#1FD1B8",
+  "description": "Private parking and EV charging marketplace."
+}

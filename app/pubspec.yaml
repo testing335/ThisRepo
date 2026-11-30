@@ -1,0 +1,44 @@
+name: park_n_charge
+description: Android parking and EV charging marketplace for the Lahore pilot.
+publish_to: none
+version: 1.0.0+6
+environment:
+  sdk: '>=3.13.0 <4.0.0'
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_localizations:
+    sdk: flutter
+  supabase_flutter: 2.18.0
+  flutter_secure_storage: 11.2.0
+  shared_preferences: 2.5.6
+  http: 1.6.0
+  google_maps_flutter: 2.18.2
+  url_launcher: 6.3.3
+  geolocator: 14.1.1
+  file_picker: 13.1.0
+  webview_flutter: 4.14.1
+  firebase_core: 4.15.0
+  firebase_messaging: 16.7.0
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  integration_test:
+    sdk: flutter
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/parking-charging-hero.jpg
+    - assets/terms.txt
+    - assets/privacy.txt
+    - assets/pnc-icons/
+    - assets/fonts/OFL.txt
+  fonts:
+    - family: Inter
+      fonts:
+        - asset: assets/fonts/Inter-Regular.ttf
+          weight: 400
+        - asset: assets/fonts/Inter-SemiBold.ttf
+          weight: 600
+        - asset: assets/fonts/Inter-Bold.ttf
+          weight: 700

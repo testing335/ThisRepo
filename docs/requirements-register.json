@@ -1,0 +1,1088 @@
+{
+  "functional": [
+    {
+      "id": "FR-01",
+      "module": "Accounts and profiles",
+      "title": "Consumer registration",
+      "statement": "The system shall let a new user create a consumer account using a name, email and password, verify the email, accept the current terms and privacy notice, and receive a unique account identifier.",
+      "acceptance": "A valid verified registration creates one consumer account. Invalid fields and duplicate email addresses produce clear errors; an unverified account cannot request a booking.",
+      "source": "Baseline R01 section 5.1; verification is derived",
+      "uc": "UC-01",
+      "test": "TC-01",
+      "priority": "Must"
+    },
+    {
+      "id": "FR-02",
+      "module": "Accounts and profiles",
+      "title": "Authentication and sessions",
+      "statement": "The system shall authenticate registered users, restore valid sessions, require reauthentication when a session expires or is revoked, and support explicit logout. All role privileges shall be checked by the backend.",
+      "acceptance": "Valid credentials open the authorised workspace. Invalid, expired, revoked and suspended sessions cannot perform protected writes, and logout clears local session credentials.",
+      "source": "Baseline R01 section 5.1",
+      "uc": "UC-01",
+      "test": "TC-01",
+      "priority": "Must"
+    },
+    {
+      "id": "FR-03",
+      "module": "Accounts and profiles",
+      "title": "Password recovery",
+      "statement": "The system shall provide password recovery through a verified account channel using an expiring, single-use recovery link or code and shall confirm the resulting password change.",
+      "acceptance": "A valid recovery token changes the password once. Expired or reused tokens fail, and the recovery response does not reveal whether a particular email is registered.",
+      "source": "Derived from account access",
+      "uc": "UC-01",
+      "test": "TC-01",
+      "priority": "Must"
+    },
+    {
+      "id": "FR-04",
+      "module": "Accounts and profiles",
+      "title": "Profile management and public information",
+      "statement": "The system shall allow users to update their own permitted profile fields and maintain a separate public provider profile. Public profiles shall show approved display information and ratings while hiding direct contact details and verification evidence.",
+      "acceptance": "Own-profile changes persist. A consumer cannot modify another account or retrieve its email, phone number, identity documents or private payment destination.",
+      "source": "Baseline R01 sections 5.1 and 5.3",
+      "uc": "UC-01",
+      "test": "TC-02",
+      "priority": "Must"
+    },
+    {
+      "id": "FR-05",
+      "module": "Accounts and profiles",
+      "title": "Role permissions and switching",
+      "statement": "The system shall retain consumer privileges when a provider application is approved and let an approved user switch between consumer and provider workspaces. Administrator privileges shall be assigned only by an authorised administrative process.",
+      "acceptance": "An approved provider can use both workspaces; a pending applicant cannot publish a listing. Changing client-side role values or editable profile metadata cannot grant privileges.",
+      "source": "Baseline R01 section 5.1",
+      "uc": "UC-02",
+      "test": "TC-02",
+      "priority": "Must"
+    },
+    {
+      "id": "FR-06",
+      "module": "Accounts and profiles",
+      "title": "Vehicle profiles",
+      "statement": "The system shall allow a consumer to manage vehicle profiles containing vehicle category and, where applicable, EV connector information needed to check parking suitability and charging compatibility.",
+      "acceptance": "Parking-only search works for a non-EV vehicle. Incompatible connectors and vehicle categories are identified before a charging or combined booking can be submitted.",
+      "source": "Derived R01 compatibility requirement",
+      "uc": "UC-04",
+      "test": "TC-05",
+      "priority": "Must"
+    },
+    {
+      "id": "FR-07",
+      "module": "Accounts and profiles",
+      "title": "Appearance and notification preferences",
+      "statement": "The system shall provide light, dark and system-controlled appearance modes, persist the selected mode, and let the user manage optional notification preferences without hiding essential booking and financial records.",
+      "acceptance": "All consumer, provider and administrator views remain usable in both themes. A saved preference survives relaunch; disabling push still leaves the event in the in-app inbox.",
+      "source": "Baseline U01 dark mode; preferences are derived",
+      "uc": "UC-01",
+      "test": "TC-16",
+      "priority": "Must"
+    },
+    {
+      "id": "FR-08",
+      "module": "Accounts and profiles",
+      "title": "Account closure and data requests",
+      "statement": "The system shall let a user request account closure or access to their personal data. Closure shall stop new activity, revoke sessions and follow an approved retention process while preserving records required for unresolved bookings, payments and reports.",
+      "acceptance": "A closure request is acknowledged and tracked. Closed accounts cannot create new bookings; retained dispute evidence remains restricted and is not exposed in public profiles.",
+      "source": "Derived privacy and lifecycle requirement",
+      "uc": "UC-01",
+      "test": "TC-18",
+      "priority": "Must"
+    },
+    {
+      "id": "FR-09",
+      "module": "Provider verification",
+      "title": "Provider application",
+      "statement": "The system shall allow a consumer to create and submit a provider application with identity information, resource photographs and proof of ownership or permission to offer the resource.",
+      "acceptance": "A complete application enters Submitted status with a timestamp. Missing required evidence prevents submission and no provider publishing privileges are granted at this stage.",
+      "source": "Baseline R01 section 5.2",
+      "uc": "UC-02",
+      "test": "TC-03",
+      "priority": "Must"
+    },
+    {
+      "id": "FR-10",
+      "module": "Provider verification",
+      "title": "Private evidence uploads",
+      "statement": "The system shall accept permitted evidence files, validate their type and size, store them privately, and link each file to the correct application and uploader.",
+      "acceptance": "Accepted uploads appear only to the applicant and authorised reviewers. Invalid files and unauthorised download requests are rejected, including requests using copied object identifiers.",
+      "source": "Derived from provider verification",
+      "uc": "UC-02",
+      "test": "TC-03",
+      "priority": "Must"
+    },
+    {
+      "id": "FR-11",
+      "module": "Provider verification",
+      "title": "Administrative verification decision",
+      "statement": "The system shall let an administrator approve, reject or request changes to a provider application after examining identity, resource photographs and ownership or permission evidence. Every decision shall record the reviewer and reason.",
+      "acceptance": "Each allowed decision changes the application state, creates an audit record and informs the applicant. A consumer or provider cannot approve their own application.",
+      "source": "Baseline R01 sections 5.1 and 5.2",
+      "uc": "UC-02",
+      "test": "TC-03",
+      "priority": "Must"
+    },
+    {
+      "id": "FR-12",
+      "module": "Provider verification",
+      "title": "Application tracking and resubmission",
+      "statement": "The system shall show the applicant their current application status and review feedback and allow revised evidence to be resubmitted without deleting earlier review history.",
+      "acceptance": "The applicant sees the recorded reason and can submit a corrected revision. The reviewer can inspect both revisions and the latest status is consistent across devices.",
+      "source": "Derived from provider verification",
+      "uc": "UC-02",
+      "test": "TC-03",
+      "priority": "Must"
+    },
+    {
+      "id": "FR-13",
+      "module": "Provider verification",
+      "title": "Approved provider privileges",
+      "statement": "The system shall enable listing creation, submission and reservation management only for approved providers. Provider approval alone shall not publish or approve an individual listing.",
+      "acceptance": "An approved provider can submit a listing for review. An unapproved provider receives an authorisation error, and an unreviewed listing remains absent from consumer search.",
+      "source": "Baseline R01 sections 5.1 and 5.2",
+      "uc": "UC-02, UC-03",
+      "test": "TC-03, TC-04",
+      "priority": "Must"
+    },
+    {
+      "id": "FR-14",
+      "module": "Provider verification",
+      "title": "Suspension and reverification",
+      "statement": "The system shall let an administrator suspend provider privileges or request reverification with a recorded reason. Suspended providers shall not receive new bookings, while existing bookings and financial obligations remain visible for controlled resolution.",
+      "acceptance": "Suspension removes affected listings from new-booking discovery and blocks new approvals. It does not delete booking history or silently cancel, complete or settle existing reservations.",
+      "source": "Derived administrative control",
+      "uc": "UC-11",
+      "test": "TC-17",
+      "priority": "Must"
+    },
+    {
+      "id": "FR-15",
+      "module": "Listings and availability",
+      "title": "Three listing types",
+      "statement": "The system shall let an approved provider create parking-only, charging-only and combined listings, each associated with resources they are permitted to offer.",
+      "acceptance": "Each type can be saved as a draft and submitted. Charging fields are required for charging and combined listings and are not incorrectly required for parking-only listings.",
+      "source": "Baseline R01 sections 1 and 5.1",
+      "uc": "UC-03",
+      "test": "TC-04",
+      "priority": "Must"
+    },
+    {
+      "id": "FR-16",
+      "module": "Listings and availability",
+      "title": "Listing details and resource capacity",
+      "statement": "The system shall record listing title, description, coordinates, address, photographs, vehicle suitability, access instructions, resource units and capacity. Charging listings shall also record declared connector type and power information.",
+      "acceptance": "A listing cannot be submitted with missing mandatory details, invalid coordinates or non-positive capacity. Combined listings identify both the parking and charging resources they consume.",
+      "source": "Baseline R01 sections 5.1 and 5.2; resource model is derived",
+      "uc": "UC-03",
+      "test": "TC-04",
+      "priority": "Must"
+    },
+    {
+      "id": "FR-17",
+      "module": "Listings and availability",
+      "title": "Time-based prices",
+      "statement": "The system shall let the provider set a PKR price and a supported time-slot or time-rate basis and show the resulting total before a booking request. Price versions shall be stored; the baseline shall not calculate charges from measured electricity consumption.",
+      "acceptance": "The same approved price basis produces the same quote on client and server. Negative prices fail validation, and a booked quote retains its original price version after a listing price changes.",
+      "source": "Baseline R01 pricing; R02 section 5.4",
+      "uc": "UC-03, UC-05",
+      "test": "TC-04, TC-06",
+      "priority": "Must"
+    },
+    {
+      "id": "FR-18",
+      "module": "Listings and availability",
+      "title": "Availability schedules and blackouts",
+      "statement": "The system shall let providers define opening periods, bookable intervals and unavailable periods for each resource. The backend shall reject schedules or requests outside valid availability and shall protect already reserved intervals.",
+      "acceptance": "Blackouts stop new requests for the affected interval. Editing availability cannot create an overlap with a confirmed reservation or silently invalidate an existing booking.",
+      "source": "Baseline R01 section 5.1",
+      "uc": "UC-03, UC-05",
+      "test": "TC-04, TC-07",
+      "priority": "Must"
+    },
+    {
+      "id": "FR-19",
+      "module": "Listings and availability",
+      "title": "Listing review",
+      "statement": "The system shall let a provider submit a listing for administrator review and let an administrator approve, reject or request changes with a reason and an audit trail.",
+      "acceptance": "A submitted listing stays private to its owner and reviewers until approved. The provider receives the review result, and a rejected listing can be corrected and resubmitted.",
+      "source": "Baseline R01 administrator verification",
+      "uc": "UC-03",
+      "test": "TC-04",
+      "priority": "Must"
+    },
+    {
+      "id": "FR-20",
+      "module": "Listings and availability",
+      "title": "Publication eligibility",
+      "statement": "The system shall expose a listing for new bookings only when its provider is approved, its listing revision is approved, it is active, and its requested resources are available under the current booking policy.",
+      "acceptance": "Unapproved, suspended, paused and archived listings do not appear as bookable results, and direct API requests cannot bypass these publication conditions.",
+      "source": "Baseline R01 sections 5.1 and 5.2",
+      "uc": "UC-03, UC-04",
+      "test": "TC-04, TC-05",
+      "priority": "Must"
+    },
+    {
+      "id": "FR-21",
+      "module": "Listings and availability",
+      "title": "Listing changes and booked terms",
+      "statement": "The system shall let providers edit their own listings, record revisions and preserve the listing details, price and policy snapshot attached to existing bookings. Material changes to location, ownership or resource specifications shall require review before publication.",
+      "acceptance": "A critical change produces a reviewable revision. Previously confirmed bookings retain their original terms and do not inherit a new price or resource without a controlled resolution.",
+      "source": "Derived from verified listings and booking integrity",
+      "uc": "UC-03",
+      "test": "TC-04, TC-06",
+      "priority": "Must"
+    },
+    {
+      "id": "FR-22",
+      "module": "Listings and availability",
+      "title": "Pause and archive listings",
+      "statement": "The system shall let the owner pause or archive a listing to stop new booking requests while preserving historical details, existing reservations and unsettled financial records.",
+      "acceptance": "A paused listing disappears from new-booking search. Its owner and booked consumers can still access their reservation records and receive any required cancellation or resolution notice.",
+      "source": "Derived from provider availability control",
+      "uc": "UC-03",
+      "test": "TC-04",
+      "priority": "Must"
+    },
+    {
+      "id": "FR-23",
+      "module": "Search and navigation",
+      "title": "Map discovery and manual location",
+      "statement": "The system shall show approved parking and charging listings on an in-app map and in a list, request location permission when needed, and provide manual area or destination search when GPS is unavailable or permission is denied.",
+      "acceptance": "A user can discover listings with GPS enabled and can perform the same search using a manually entered Lahore location without granting GPS access.",
+      "source": "Baseline R01 location and navigation",
+      "uc": "UC-04",
+      "test": "TC-05",
+      "priority": "Must"
+    },
+    {
+      "id": "FR-24",
+      "module": "Search and navigation",
+      "title": "Search filters",
+      "statement": "The system shall filter listings by service type, selected interval, location or radius, price, vehicle suitability and charging connector compatibility where relevant.",
+      "acceptance": "A prepared dataset returns only listings that satisfy every selected filter. Removing a filter updates results and the server rechecks availability during booking submission.",
+      "source": "Baseline R01 consumer discovery; filter details are derived",
+      "uc": "UC-04",
+      "test": "TC-05",
+      "priority": "Must"
+    },
+    {
+      "id": "FR-25",
+      "module": "Search and navigation",
+      "title": "Distance and result ordering",
+      "statement": "The system shall show distance estimates and support distance or price ordering with paginated results. It shall distinguish estimated geographic distance from a road route estimate and shall not describe scheduled availability as live charger telemetry.",
+      "acceptance": "Sorting and pagination are stable for the test dataset. A geographic estimate is labelled correctly, and a listing cannot claim measured live charger status without an authorised future integration.",
+      "source": "Baseline R01 location requirement; presentation is derived",
+      "uc": "UC-04",
+      "test": "TC-05",
+      "priority": "Must"
+    },
+    {
+      "id": "FR-26",
+      "module": "Search and navigation",
+      "title": "Listing and provider details",
+      "statement": "The system shall show approved listing details, price basis, available slots, suitability, access information and the provider public profile with published average rating and review count before a booking request.",
+      "acceptance": "The detail view and booking quote use the approved listing revision. Private contact information and verification evidence remain hidden, while unavailable slots cannot be submitted.",
+      "source": "Baseline R01 sections 5.1 and 5.2",
+      "uc": "UC-04",
+      "test": "TC-05",
+      "priority": "Must"
+    },
+    {
+      "id": "FR-27",
+      "module": "Search and navigation",
+      "title": "In-app directions and saved listings",
+      "statement": "The system shall provide in-app directions to an authorised booking destination and show route-unavailable errors without losing the booking. It should also allow consumers to save and remove favourite listings.",
+      "acceptance": "A confirmed booking opens directions to its recorded destination. A route failure leaves the address and booking details available. A saved listing persists and an archived favourite is shown as unavailable.",
+      "source": "Baseline R01 navigation; saved listings from design scope",
+      "uc": "UC-04",
+      "test": "TC-05",
+      "priority": "Must for directions; Should for favourites"
+    },
+    {
+      "id": "FR-28",
+      "module": "Bookings and cancellation controls",
+      "title": "Booking request and quote",
+      "statement": "The system shall let an eligible consumer request a future interval for an approved listing, validate availability and compatibility, record the accepted quote and terms, and create a unique Pending booking request.",
+      "acceptance": "Invalid dates, incompatible resources, self-booking, suspended accounts and active booking restrictions are rejected. A valid request shows Pending status and does not show an approved booking or paid receipt.",
+      "source": "Baseline R01 consumer bookings; validation is derived",
+      "uc": "UC-05",
+      "test": "TC-06",
+      "priority": "Must"
+    },
+    {
+      "id": "FR-29",
+      "module": "Bookings and cancellation controls",
+      "title": "Provider approval and conflict prevention",
+      "statement": "The system shall let the listing owner approve an eligible pending request and atomically reserve every required resource. Confirmation shall fail if the interval is no longer available, the request has expired or the resource capacity would be exceeded.",
+      "acceptance": "For a resource with capacity one, concurrent overlapping approvals produce at most one confirmation. Combined bookings reserve both linked resource units in the same transaction.",
+      "source": "Baseline R01 provider approvals and conflict objective",
+      "uc": "UC-05",
+      "test": "TC-07",
+      "priority": "Must"
+    },
+    {
+      "id": "FR-30",
+      "module": "Bookings and cancellation controls",
+      "title": "Decline and request expiry",
+      "statement": "The system shall let the owner decline a pending request and shall expire requests at a displayed, configured deadline. Decline or expiry shall release any temporary hold and notify both parties.",
+      "acceptance": "A declined or expired request cannot subsequently be confirmed, does not generate a service-payment invoice and does not increase the consumer cancellation-strike meter.",
+      "source": "Derived from provider approval flow; policy D02",
+      "uc": "UC-05",
+      "test": "TC-08",
+      "priority": "Must"
+    },
+    {
+      "id": "FR-31",
+      "module": "Bookings and cancellation controls",
+      "title": "Booking details and history",
+      "statement": "The system shall show consumers and providers their authorised upcoming, active and historical bookings, including identifiers, recorded terms, state, dates, payment status and a chronological event history.",
+      "acceptance": "Each party sees only bookings in which they participate. Reopening the application shows authoritative server state; filtered lists agree with the individual booking record.",
+      "source": "Baseline R01 consumer history and provider management",
+      "uc": "UC-05, UC-06",
+      "test": "TC-06",
+      "priority": "Must"
+    },
+    {
+      "id": "FR-32",
+      "module": "Bookings and cancellation controls",
+      "title": "Reservation cancellation",
+      "statement": "The system shall allow the relevant consumer or provider to cancel a Pending or Confirmed reservation under the displayed policy, record the actor and reason, release its future resource claim and notify the other party.",
+      "acceptance": "Repeating the same cancellation does not duplicate a strike or notification. A completed booking cannot be cancelled through the ordinary reservation action; post-service issues enter a report or dispute process.",
+      "source": "Baseline R01 sections 5.1 and 5.3",
+      "uc": "UC-07",
+      "test": "TC-09",
+      "priority": "Must"
+    },
+    {
+      "id": "FR-33",
+      "module": "Bookings and cancellation controls",
+      "title": "Three-strike meter and booking restriction",
+      "statement": "The system shall maintain consecutive qualifying consumer cancellations, show a meter from zero to three, and block new booking requests when the third qualifying cancellation is committed. Exemptions and reset events shall follow the approved policy.",
+      "acceptance": "Three qualifying cancellations create one restriction and at most one fine obligation. Provider cancellations, declined requests and approved emergency exemptions do not add a strike; repeated events cannot count twice.",
+      "source": "Baseline R01 section 5.3; qualifying details from R02 and D05",
+      "uc": "UC-07",
+      "test": "TC-10",
+      "priority": "Must"
+    },
+    {
+      "id": "FR-34",
+      "module": "Bookings and cancellation controls",
+      "title": "Cancellation appeal and review",
+      "statement": "The system shall let a restricted user submit an appeal with reasons and supporting evidence and let an administrator approve or reject it with a recorded reason. An approved appeal shall clear the relevant restriction and resolve its linked fine as defined by policy.",
+      "acceptance": "A pending appeal leaves the restriction active. An approved decision restores booking eligibility for that restriction; an unrelated suspension or debt restriction remains active.",
+      "source": "Baseline R01 section 5.3",
+      "uc": "UC-08",
+      "test": "TC-10",
+      "priority": "Must"
+    },
+    {
+      "id": "FR-35",
+      "module": "Bookings and cancellation controls",
+      "title": "Fine payment and restriction clearance",
+      "statement": "The system shall show any approved cancellation fine as a separate obligation and shall clear the linked cancellation restriction only after a verified successful fine payment or approved appeal. Fine amounts shall be policy-configured and shall not be added to a provider service charge.",
+      "acceptance": "A failed, forged or unknown fine payment leaves the restriction active. A verified success clears it once, records the receipt and does not incorrectly credit the fine to a resource provider.",
+      "source": "Baseline R01 section 5.3; policy D01",
+      "uc": "UC-08",
+      "test": "TC-10, TC-12",
+      "priority": "Must"
+    },
+    {
+      "id": "FR-36",
+      "module": "Bookings and cancellation controls",
+      "title": "Service progress and completion",
+      "statement": "The system shall record authorised check-in, service start, service end and completion confirmation using booking events, with consumer confirmation of provider-reported completion or an audited administrator resolution. It shall not infer completion from charger hardware.",
+      "acceptance": "Only valid state transitions are accepted. A disputed completion remains unresolved and does not automatically create a verified payment; an agreed completion records timestamps and enables post-service payment.",
+      "source": "Derived from R01 completed transactions; policy D04",
+      "uc": "UC-06",
+      "test": "TC-11",
+      "priority": "Must"
+    },
+    {
+      "id": "FR-37",
+      "module": "Payments and provider earnings",
+      "title": "Post-completion payment obligation",
+      "statement": "The system shall create the consumer service-payment obligation after a booking is Completed, using its accepted price and policy snapshot. Reserving a slot shall not trigger advance service payment in this baseline.",
+      "acceptance": "No service-payment invoice is payable in Pending or Confirmed state. Completion creates one obligation with the recorded amount; unpaid completion remains distinguishable from a paid booking.",
+      "source": "Baseline R01 section 5.1 payments",
+      "uc": "UC-06",
+      "test": "TC-12",
+      "priority": "Must"
+    },
+    {
+      "id": "FR-38",
+      "module": "Payments and provider earnings",
+      "title": "JazzCash and Easypaisa payment initiation",
+      "statement": "The system shall allow a consumer to choose JazzCash or Easypaisa for an eligible unpaid obligation and shall initiate payment through an authorised server-side adapter. Test and live transactions shall use separate configuration and visible environment status.",
+      "acceptance": "Each enabled sandbox adapter starts an attempt for the correct obligation, amount and currency. Live initiation is unavailable until that adapter has approved credentials and an accepted integration.",
+      "source": "Baseline R01 payments and technology; R02 test-first boundary",
+      "uc": "UC-06, UC-08",
+      "test": "TC-12",
+      "priority": "Must"
+    },
+    {
+      "id": "FR-39",
+      "module": "Payments and provider earnings",
+      "title": "Verified payment result",
+      "statement": "The system shall determine payment success only from an authenticated gateway callback or authorised server-to-server status check that matches the transaction, obligation, amount and currency. A client return screen alone shall not mark an obligation paid.",
+      "acceptance": "Forged callbacks and mismatched amounts fail verification. A genuine matching success updates the obligation once even if the consumer has closed the app.",
+      "source": "Derived from reliable payment integration",
+      "uc": "UC-06, UC-08",
+      "test": "TC-12",
+      "priority": "Must"
+    },
+    {
+      "id": "FR-40",
+      "module": "Payments and provider earnings",
+      "title": "Idempotency and unknown payment outcomes",
+      "statement": "The system shall use unique attempt and gateway references, prevent duplicate successful charges or ledger credits, and reconcile Pending or Unknown attempts before allowing an unsafe retry for the same obligation.",
+      "acceptance": "Ten replays of one successful callback create one paid obligation and one corresponding ledger entry. A timeout is displayed as Pending or Unknown until authoritative reconciliation resolves it.",
+      "source": "Derived payment integrity requirement",
+      "uc": "UC-06",
+      "test": "TC-13",
+      "priority": "Must"
+    },
+    {
+      "id": "FR-41",
+      "module": "Payments and provider earnings",
+      "title": "Provider service fee deduction",
+      "statement": "The system shall calculate the platform service fee from the booking policy snapshot, deduct it from provider gross earnings after verified service payment, and show the provider gross amount, deduction and net amount.",
+      "acceptance": "The consumer accepted amount remains unchanged. Gross equals fee plus provider net after the approved rounding rule; changing the fee policy later does not change an earlier booking.",
+      "source": "Baseline R01 payment service charge; policy D01",
+      "uc": "UC-06",
+      "test": "TC-12",
+      "priority": "Must"
+    },
+    {
+      "id": "FR-42",
+      "module": "Payments and provider earnings",
+      "title": "Provider earnings and settlement status",
+      "statement": "The system shall show each provider their verified gross earnings, fees, net earnings and settlement records and shall credit or pay out funds only through the approved gateway settlement arrangement.",
+      "acceptance": "An earned amount, a platform ledger credit and an actual settled payout have distinct statuses. A payout is never labelled Settled before an authenticated settlement confirmation is recorded.",
+      "source": "Baseline R01 payment deposit; arrangement D03",
+      "uc": "UC-06, UC-11",
+      "test": "TC-14",
+      "priority": "Must"
+    },
+    {
+      "id": "FR-43",
+      "module": "Payments and provider earnings",
+      "title": "Payment receipts and history",
+      "statement": "The system shall provide consumer and provider receipts or transaction records showing booking or fine reference, amount, currency, payment provider, status and timestamps, with the provider fee breakdown visible only to authorised parties.",
+      "acceptance": "A successful service payment and successful fine each generate the correct receipt type. Failed or unknown attempts do not receive a success receipt, and another user cannot access the document.",
+      "source": "Derived from R01 on-platform payment records",
+      "uc": "UC-06, UC-08",
+      "test": "TC-12",
+      "priority": "Must"
+    },
+    {
+      "id": "FR-44",
+      "module": "Payments and provider earnings",
+      "title": "Payment reconciliation and reversals",
+      "statement": "The system shall let authorised administrators investigate mismatched, unknown or disputed transactions, reconcile them against gateway evidence and manage permitted refund or reversal requests with a separate audit trail.",
+      "acceptance": "A refund request does not itself change a payment to Refunded. A confirmed refund or reversal produces an adjusting ledger entry and an updated receipt without deleting the original transaction.",
+      "source": "Derived from payments and reports; gateway contract D03",
+      "uc": "UC-11",
+      "test": "TC-14",
+      "priority": "Must"
+    },
+    {
+      "id": "FR-45",
+      "module": "Reviews and reputation",
+      "title": "Completed-booking reviews",
+      "statement": "The system shall let a consumer submit one rating from one to five stars and a written review for a provider after their own booking is Completed.",
+      "acceptance": "A completed booking accepts one review from its consumer. Invalid ratings, duplicate reviews, reviews by outsiders and reviews for uncompleted bookings are rejected.",
+      "source": "Baseline R01 section 5.2",
+      "uc": "UC-10",
+      "test": "TC-15",
+      "priority": "Must"
+    },
+    {
+      "id": "FR-46",
+      "module": "Reviews and reputation",
+      "title": "Provider rating aggregates",
+      "statement": "The system shall show the average rating and count of published eligible reviews on the provider public profile and relevant listing views and shall recalculate them when review publication changes.",
+      "acceptance": "The average and count match the visible review dataset. Removing a moderated review updates both values; a provider with no published reviews is shown as unrated rather than as zero stars.",
+      "source": "Baseline R01 section 5.2",
+      "uc": "UC-10",
+      "test": "TC-15",
+      "priority": "Must"
+    },
+    {
+      "id": "FR-47",
+      "module": "Reviews and reputation",
+      "title": "Review moderation",
+      "statement": "The system shall allow reviews to be reported and let an administrator retain or hide a review with a reason while preserving its moderation history. A provider shall not be able to delete an unfavourable review directly.",
+      "acceptance": "A moderation decision changes public visibility and aggregates and records the reviewer. Hidden evidence remains available only to the author and authorised case reviewers under retention policy.",
+      "source": "Derived from R01 reports and reputation",
+      "uc": "UC-10, UC-11",
+      "test": "TC-15",
+      "priority": "Must"
+    },
+    {
+      "id": "FR-48",
+      "module": "In-app communication",
+      "title": "Authorised conversation threads",
+      "statement": "The system shall create listing-related or booking-related conversation threads between the relevant consumer and provider and restrict ordinary access to those participants.",
+      "acceptance": "Participants can open their thread. A third account cannot read messages or subscribe to updates using a guessed thread identifier, and administrative access requires an authorised moderation purpose.",
+      "source": "Baseline R01 section 5.3",
+      "uc": "UC-09",
+      "test": "TC-19",
+      "priority": "Must"
+    },
+    {
+      "id": "FR-49",
+      "module": "In-app communication",
+      "title": "Message sending and retrieval",
+      "statement": "The system shall allow authorised participants to send and retrieve permitted text messages with sender, server timestamp and delivery state and shall recover authoritative message history after reconnection.",
+      "acceptance": "A permitted message appears in order for both participants. Resending with the same message identifier does not duplicate it, and a network failure does not display an uncommitted message as delivered.",
+      "source": "Baseline R01 in-app chat; delivery rules are derived",
+      "uc": "UC-09",
+      "test": "TC-19",
+      "priority": "Must"
+    },
+    {
+      "id": "FR-50",
+      "module": "In-app communication",
+      "title": "Contact-sharing prevention",
+      "statement": "The system shall validate messages on the server and block recognised phone numbers, email addresses, direct social contact handles and off-platform payment solicitations under a versioned moderation rule set.",
+      "acceptance": "The approved moderation corpus, including agreed spaced and obfuscated variants, is blocked before delivery. Ordinary service questions pass. The UI explains rejection and allows a report for disputed false positives.",
+      "source": "Baseline R01 section 5.3; corpus and rule details D08",
+      "uc": "UC-09",
+      "test": "TC-19",
+      "priority": "Must"
+    },
+    {
+      "id": "FR-51",
+      "module": "In-app communication",
+      "title": "Chat reports and moderation actions",
+      "statement": "The system shall allow participants to report a message or conversation and let an administrator inspect the authorised evidence and resolve the report through warning, content restriction or account action with recorded reasons.",
+      "acceptance": "A report receives a case reference. Moderator evidence access and decisions are audited; unrelated private conversations are not exposed as public administrative dashboard content.",
+      "source": "Baseline R01 chat moderation and reports",
+      "uc": "UC-09, UC-11",
+      "test": "TC-17, TC-19",
+      "priority": "Must"
+    },
+    {
+      "id": "FR-52",
+      "module": "Notifications",
+      "title": "Booking and financial event notifications",
+      "statement": "The system shall generate notifications for provider application and listing decisions, booking requests and changes, completion, verified payment results, restrictions and appeal decisions and shall attempt push delivery through Firebase Cloud Messaging where enabled.",
+      "acceptance": "Each committed event creates one durable notification per recipient and a push attempt where permitted. Failed push delivery does not roll back the booking or payment event.",
+      "source": "Baseline R01 Firebase Cloud Messaging and alerts",
+      "uc": "UC-05, UC-06, UC-08",
+      "test": "TC-16",
+      "priority": "Must"
+    },
+    {
+      "id": "FR-53",
+      "module": "Notifications",
+      "title": "Scheduled booking reminders",
+      "statement": "The system shall schedule booking reminders using the configured reminder policy, cancel obsolete reminders when a booking changes, and avoid duplicate messages for the same reminder event.",
+      "acceptance": "The test scheduler sends the configured reminder once. Cancelled, declined and expired bookings do not generate future attendance reminders.",
+      "source": "Baseline R01 reminders; interval D07",
+      "uc": "UC-05",
+      "test": "TC-16",
+      "priority": "Must"
+    },
+    {
+      "id": "FR-54",
+      "module": "Notifications",
+      "title": "In-app notification inbox",
+      "statement": "The system shall provide a persistent notification inbox with read status and safe links to the relevant authorised booking, application, report or payment record.",
+      "acceptance": "An event remains visible without push permission. Opening a notification rechecks authorisation and displays current state; a deleted or inaccessible record produces an explanatory message.",
+      "source": "Derived from reliable alerts",
+      "uc": "UC-01, UC-05",
+      "test": "TC-16",
+      "priority": "Must"
+    },
+    {
+      "id": "FR-55",
+      "module": "Administration and reporting",
+      "title": "Administrator workspace",
+      "statement": "The system shall provide an authenticated administrator workspace with queues for provider and listing verification, reports, restrictions, appeals and unresolved payments, plus counts and filters needed to prioritise work.",
+      "acceptance": "An administrator can find each pending case and open its permitted evidence. Non-administrators cannot load the workspace data or execute its underlying operations.",
+      "source": "Baseline R01 administrative interface",
+      "uc": "UC-11",
+      "test": "TC-17",
+      "priority": "Must"
+    },
+    {
+      "id": "FR-56",
+      "module": "Administration and reporting",
+      "title": "Report and dispute management",
+      "statement": "The system shall let users report a listing, booking, review, message or payment issue and let administrators track assignment, investigation, evidence, resolution and the outcome communicated to the reporter.",
+      "acceptance": "A report follows Open, In review and Resolved or Closed states with timestamps. The resolution refers to the affected entity and records any resulting action without erasing evidence.",
+      "source": "Baseline R01 reports",
+      "uc": "UC-11",
+      "test": "TC-17",
+      "priority": "Must"
+    },
+    {
+      "id": "FR-57",
+      "module": "Administration and reporting",
+      "title": "Restriction and suspension management",
+      "statement": "The system shall let administrators inspect restriction reasons, review appeals and issue justified suspension or reinstatement actions. Independent restriction reasons shall be evaluated separately.",
+      "acceptance": "Clearing a cancellation restriction does not clear a fraud suspension or unpaid service obligation. Every override has an actor, reason and audit event.",
+      "source": "Baseline R01 restricted-account review",
+      "uc": "UC-08, UC-11",
+      "test": "TC-10, TC-17",
+      "priority": "Must"
+    },
+    {
+      "id": "FR-58",
+      "module": "Administration and reporting",
+      "title": "Versioned policy configuration",
+      "statement": "The system shall let authorised administrators manage approved fee, fine, request-expiry, cancellation and reminder policies with effective dates, and shall retain the policy version accepted for each booking or restriction.",
+      "acceptance": "A new policy version affects eligible new transactions only. Invalid configuration is rejected and a previously accepted quote or issued fine is not silently recalculated.",
+      "source": "Derived configurable policy; decisions D01, D02, D05, D07",
+      "uc": "UC-11",
+      "test": "TC-17",
+      "priority": "Must"
+    },
+    {
+      "id": "FR-59",
+      "module": "Administration and reporting",
+      "title": "Audit history",
+      "statement": "The system shall retain protected, append-only audit records for role changes, verification decisions, listing publication, booking transitions, restrictions, moderation and financial events and provide authorised search of those records.",
+      "acceptance": "Each critical write has a correlatable audit event. An ordinary user cannot read administrative audit history or modify it, and financial corrections append adjustments instead of deleting entries.",
+      "source": "Derived integrity and accountability",
+      "uc": "UC-11",
+      "test": "TC-17",
+      "priority": "Must"
+    },
+    {
+      "id": "FR-60",
+      "module": "Administration and reporting",
+      "title": "Pilot metrics and controlled exports",
+      "statement": "The system shall provide authorised, minimised exports and aggregate metrics for the Lahore pilot, including listing type, booking status, completed bookings, cancellations and payment outcomes.",
+      "acceptance": "The export matches known test counts, respects the selected period and permissions, and excludes passwords, identity evidence, private contact details and message content unless separately authorised for a case.",
+      "source": "Baseline R01 Lahore pilot evaluation; exports are derived",
+      "uc": "UC-11",
+      "test": "TC-20",
+      "priority": "Must"
+    }
+  ],
+  "non_functional": [
+    {
+      "id": "NFR-01",
+      "title": "Search and detail response time",
+      "statement": "Under the defined pilot load profile, the system shall return search results within 3 seconds and listing details within 2 seconds at the 95th percentile, measured from request submission to usable content and excluding initial map-tile loading.",
+      "verification": "Run a 30-minute load test with at least 1,000 measured reads and report p50, p95, error rate and the test network and hosting configuration.",
+      "category": "Performance",
+      "test": "TC-21",
+      "priority": "Must"
+    },
+    {
+      "id": "NFR-02",
+      "title": "Booking response time",
+      "statement": "Under the pilot load profile, booking request, approval and cancellation operations shall finish within 2 seconds at the 95th percentile, excluding external gateway and human response time.",
+      "verification": "Time at least 500 valid and conflicting operations; confirm that a slow response cannot bypass conflict checks or create duplicate requests.",
+      "category": "Performance",
+      "test": "TC-21",
+      "priority": "Must"
+    },
+    {
+      "id": "NFR-03",
+      "title": "Service availability",
+      "statement": "The core account, listing and booking backend shall target 99.5 percent monthly availability during the pilot, excluding separately announced maintenance. External payment or map outages shall be measured separately and shown as degraded dependencies.",
+      "verification": "Use one-minute synthetic probes over a calendar month, count failed core-service probes and document every excluded maintenance interval.",
+      "category": "Availability",
+      "test": "TC-22",
+      "priority": "Must"
+    },
+    {
+      "id": "NFR-04",
+      "title": "Backup and recovery",
+      "statement": "The system shall create encrypted daily backups, retain at least seven daily recovery points, and support a proposed recovery point objective of 24 hours and recovery time objective of 4 hours. Financial recovery shall reconcile gateway evidence before new payouts.",
+      "verification": "Restore to an isolated environment from a selected backup, verify representative records and calculate actual data loss and restore duration. Record the gateway reconciliation result.",
+      "category": "Recoverability",
+      "test": "TC-22",
+      "priority": "Must"
+    },
+    {
+      "id": "NFR-05",
+      "title": "Failure handling and safe retry",
+      "statement": "The system shall display recoverable errors, preserve unsent form data where safe, distinguish unknown outcomes from failures, and use bounded retries with idempotency for operations that may be repeated. A dependency failure shall never fabricate booking or payment success.",
+      "verification": "Disconnect the client and disable each external adapter during critical operations; reconcile state after reconnection and verify that no charge, booking or message is duplicated.",
+      "category": "Reliability",
+      "test": "TC-13, TC-22",
+      "priority": "Must"
+    },
+    {
+      "id": "NFR-06",
+      "title": "Server-side authorisation",
+      "statement": "The backend shall enforce role, ownership, participation and restriction checks on every protected operation, database exposure, file access and realtime subscription. Exposed database tables shall use explicit grants and row-level policies appropriate to each entity [R05].",
+      "verification": "Execute the role and ownership negative-test matrix, including guessed identifiers and modified client metadata. All unauthorised operations must be denied without data leakage.",
+      "category": "Security",
+      "test": "TC-02, TC-23",
+      "priority": "Must"
+    },
+    {
+      "id": "NFR-07",
+      "title": "Transport and secret protection",
+      "statement": "Production communication shall use HTTPS with TLS 1.2 or later. Session tokens shall use platform-secure storage; gateway credentials and privileged backend keys shall never be included in client packages, public repositories or user-visible logs.",
+      "verification": "Inspect the release package, repository and logs; attempt insecure transport and verify secure token storage and protected server configuration.",
+      "category": "Security",
+      "test": "TC-23",
+      "priority": "Must"
+    },
+    {
+      "id": "NFR-08",
+      "title": "Authentication safeguards",
+      "statement": "Authentication shall require verified account channels, support a proposed minimum password length of 12 characters, enforce rate limits for repeated failures and require multi-factor authentication for administrator access. Reset tokens shall be expiring and single-use.",
+      "verification": "Exercise weak passwords, repeated failures, recovery-token reuse and administrator login without the second factor; verify expected denials and authorised recovery.",
+      "category": "Security",
+      "test": "TC-01, TC-23",
+      "priority": "Must"
+    },
+    {
+      "id": "NFR-09",
+      "title": "Privacy and minimum disclosure",
+      "statement": "The system shall collect only data needed for the stated service, obtain explicit permission for location use and verification uploads, and restrict identity evidence and personal contact details to authorised purposes. Foreground navigation shall not require continuous background location collection.",
+      "verification": "Review each field and permission purpose, deny GPS permission, and test private evidence and contact access across all roles and public responses.",
+      "category": "Privacy",
+      "test": "TC-03, TC-18",
+      "priority": "Must"
+    },
+    {
+      "id": "NFR-10",
+      "title": "Input and upload validation",
+      "statement": "The backend shall validate lengths, ranges, enum values and state transitions and apply a proposed 10 MB limit per verification file. Permitted JPG, PNG and PDF uploads shall pass content-type and security checks before reviewer access; unsafe input shall not execute database or UI code.",
+      "verification": "Submit invalid values, oversized files, misleading file extensions and malicious payloads. Verify consistent rejection, safe error messages and isolation of any quarantined upload.",
+      "category": "Security",
+      "test": "TC-03, TC-23",
+      "priority": "Must"
+    },
+    {
+      "id": "NFR-11",
+      "title": "Retention and deletion",
+      "statement": "An approved retention schedule shall govern personal data and backups. Proposed defaults are 90 days for superseded verification evidence, 180 days for ordinary chat and 12 months for booking, financial and audit records, with controlled holds for unresolved cases.",
+      "verification": "Use accelerated test timestamps to verify expiry, hold and closure workflows. Check that deletion propagates to derivatives and that backups expire under the documented schedule.",
+      "category": "Privacy",
+      "test": "TC-18",
+      "priority": "Must"
+    },
+    {
+      "id": "NFR-12",
+      "title": "Data and money integrity",
+      "statement": "Amounts shall use integer minor units or exact decimal arithmetic with two PKR decimal places and the approved rounding rule. Timestamps shall be stored in UTC, relational links shall be valid, and financial and booking snapshots shall not be silently overwritten.",
+      "verification": "Check boundary amounts, fee rounding, invalid foreign keys, price changes and timezone conversions; gross minus fee must equal provider net in every fixture.",
+      "category": "Integrity",
+      "test": "TC-06, TC-12",
+      "priority": "Must"
+    },
+    {
+      "id": "NFR-13",
+      "title": "Usability",
+      "statement": "In a pilot usability test, at least 80 percent of five first-time consumers shall find a suitable listing and submit a booking request within 3 minutes without assistance; at least 80 percent of five first-time providers shall complete a prepared listing draft within 5 minutes.",
+      "verification": "Observe the defined tasks using prepared accounts and resource information, excluding approval waits and external payments. Record task success, duration and error recovery.",
+      "category": "Usability",
+      "test": "TC-24",
+      "priority": "Must"
+    },
+    {
+      "id": "NFR-14",
+      "title": "Accessibility",
+      "statement": "The UI shall target at least 4.5 to 1 contrast for ordinary text and 3 to 1 for large text, as defined by WCAG contrast guidance [R04]. Core mobile controls shall have 48 dp touch targets, meaningful accessibility labels and usable layouts at 200 percent text scale.",
+      "verification": "Measure text contrast in both themes and test registration, search, booking and payment status with TalkBack and enlarged text; verify equivalent keyboard access in the admin workspace.",
+      "category": "Accessibility",
+      "test": "TC-24",
+      "priority": "Must"
+    },
+    {
+      "id": "NFR-15",
+      "title": "Theme and responsive consistency",
+      "statement": "Every baseline screen and its loading, empty, validation and failure states shall support light and dark mode. Mobile layouts shall remain usable at widths from 320 to 720 dp; the administrator workspace shall remain usable from 1,024 to 1,920 CSS pixels.",
+      "verification": "Review the full UI inventory at the width limits in both themes and reopen saved preferences. No essential text, control or error explanation may be clipped or hidden.",
+      "category": "Presentation",
+      "test": "TC-16, TC-24",
+      "priority": "Must"
+    },
+    {
+      "id": "NFR-16",
+      "title": "Mobile platform support",
+      "statement": "The final FYP baseline shall include a signed Android release build, with Android 10 or later as the proposed minimum and a 4 GB RAM device as the reference test device. An iOS release requires a separate accepted build and device-test scope.",
+      "verification": "Run core end-to-end journeys on the minimum target and a current Android device, document exact versions and test upgrade and fresh installation.",
+      "category": "Compatibility",
+      "test": "TC-25",
+      "priority": "Must"
+    },
+    {
+      "id": "NFR-17",
+      "title": "Administrator browser support",
+      "statement": "The administrator workspace shall support the current and preceding major desktop releases of Chrome, Edge and Firefox at release-test time, with the exact tested versions recorded in the test report.",
+      "verification": "Execute verification, report handling and policy-management tasks in each recorded browser and test keyboard-only operation.",
+      "category": "Compatibility",
+      "test": "TC-25",
+      "priority": "Must"
+    },
+    {
+      "id": "NFR-18",
+      "title": "Pilot capacity and scaling",
+      "statement": "The system shall support a proposed dataset of 10,000 approved listings and 100,000 historical bookings with 50 simultaneous authenticated user sessions under the stated load profile, using bounded pagination and indexed location and reservation queries.",
+      "verification": "Run the capacity fixture and a 30-minute mixed workload; meet NFR-01 and NFR-02 with less than 1 percent unexpected server errors and no integrity violations.",
+      "category": "Scalability",
+      "test": "TC-21",
+      "priority": "Must"
+    },
+    {
+      "id": "NFR-19",
+      "title": "Maintainability and automated checks",
+      "statement": "The codebase shall separate presentation, domain and data access concerns, version database migrations and policies, pin dependencies and maintain automated tests covering at least 80 percent of booking, fee, strike and payment-reconciliation domain code.",
+      "verification": "A clean checkout must build from documented configuration; CI must run static analysis and domain tests and report the specified coverage and migration verification.",
+      "category": "Maintainability",
+      "test": "TC-26",
+      "priority": "Must"
+    },
+    {
+      "id": "NFR-20",
+      "title": "Audit and operational visibility",
+      "statement": "Critical operations shall carry correlation identifiers and UTC timestamps in protected audit records. Monitoring shall identify failed verification writes, repeated booking conflicts and payment attempts unresolved beyond a proposed 15 minutes without exposing credentials or unnecessary personal data.",
+      "verification": "Trigger each monitored failure, inspect its correlated record and alert, and confirm that sensitive values are redacted and the alert links to an authorised investigation.",
+      "category": "Observability",
+      "test": "TC-17, TC-22",
+      "priority": "Must"
+    },
+    {
+      "id": "NFR-21",
+      "title": "Deployment and environment separation",
+      "statement": "Development, test and live environments shall use separate databases or isolated projects, keys, gateway configuration and notification settings. Live releases shall contain no seeded demonstration accounts or simulated-success adapters.",
+      "verification": "Inspect a release deployment, configuration and signed package; verify that sandbox callbacks cannot settle live obligations and that test transactions are visibly labelled.",
+      "category": "Deployability",
+      "test": "TC-26",
+      "priority": "Must"
+    },
+    {
+      "id": "NFR-22",
+      "title": "Locale and date consistency",
+      "statement": "The application shall use English as the baseline language, PKR as the baseline currency and Asia/Karachi for displayed local booking times while persisting timestamps in UTC. Dates and durations shall remain unambiguous across device timezone changes.",
+      "verification": "Book an interval using two devices set to different timezones; confirm that both resolve to the same resource interval and show explicit local time and currency.",
+      "category": "Localisation",
+      "test": "TC-06, TC-25",
+      "priority": "Must"
+    },
+    {
+      "id": "NFR-23",
+      "title": "Atomic reservation integrity",
+      "statement": "Overlapping capacity claims for a resource shall never exceed its declared capacity, including valid pending holds and combined-resource reservations. Conflict enforcement shall be transactional and remain effective under simultaneous requests, retries and administrator operations.",
+      "verification": "Run at least 30 parallel conflicting requests and approvals for a unit of capacity one, then repeat for multiple units and combined resources. Confirm zero overbooking and no partial combined claims.",
+      "category": "Concurrency",
+      "test": "TC-07",
+      "priority": "Must"
+    },
+    {
+      "id": "NFR-24",
+      "title": "Release verification",
+      "statement": "Before an external pilot, all Must requirement acceptance tests shall pass and there shall be no unresolved critical or high-severity defects affecting authorisation, data privacy, reservations, payment integrity or restriction clearance. Results and approved deferrals shall be recorded against requirement IDs.",
+      "verification": "Review the test evidence and traceability matrix, authorised security checks and defect register; approve release only when the documented exit criteria are satisfied.",
+      "category": "Quality assurance",
+      "test": "TC-26",
+      "priority": "Must"
+    }
+  ],
+  "decisions": [
+    [
+      "D01",
+      "Service fee and fine policy",
+      "Owner authorised provisional defaults on 2026-10-07: 5 percent provider fee and PKR 200 fine after three qualifying consecutive cancellations. Both remain editable through new approved policy versions.",
+      "Initial charges resolved by owner; later changes through administrator policy."
+    ],
+    [
+      "D02",
+      "Pending request and hold policy",
+      "Proposed pending request lifetime is 30 minutes, capped at the booking start. Approve whether each pending request temporarily reserves capacity and how early requests expire. The booking state model assumes temporary holds.",
+      "Team and supervisors before booking acceptance"
+    ],
+    [
+      "D03",
+      "Gateway and provider settlement arrangement",
+      "Confirm supported merchant flows, platform commission, provider payout destinations, settlement delay, reversals and fine collection for each gateway. Do not promise escrow, automatic split payments or instant payouts without an approved arrangement.",
+      "Merchant owner before live payments"
+    ],
+    [
+      "D04",
+      "Service completion and exceptions",
+      "Approve consumer confirmation, administrator resolution, completion disputes, early ending and no-show handling. No elapsed-time auto-completion or automatic no-show charge is assumed.",
+      "Team and supervisors before pilot"
+    ],
+    [
+      "D05",
+      "Strike eligibility and restrictions",
+      "Approve qualifying cancellation states and emergencies, whether the counter alone or an active restriction controls eligibility, and completion behaviour for an already-restricted user. Proposed rule: confirmed consumer cancellations count; completion resets the counter but does not clear an issued restriction or fine.",
+      "Team and supervisors before policy baseline"
+    ],
+    [
+      "D06",
+      "Personal data retention",
+      "Approve retention defaults, backup expiry, account closure handling, verification evidence access and case holds before collecting pilot documents. The stated durations are proposed operational targets, not legal advice.",
+      "Team and supervisors before evidence collection"
+    ],
+    [
+      "D07",
+      "Notifications and reminders",
+      "Approve reminder offsets, event preferences and treatment of stale device tokens. Proposed reminder is 30 minutes before a confirmed booking; exact interval remains configurable.",
+      "Team before notification acceptance"
+    ],
+    [
+      "D08",
+      "Contact sharing moderation",
+      "Approve detectable contact patterns, obfuscated test examples, false-positive reporting and the authorised scope of moderator access. Detection is tested against a defined corpus; perfect prevention of all evasion is not claimed.",
+      "Team and supervisors before chat acceptance"
+    ],
+    [
+      "D09",
+      "Platforms and administration UI",
+      "Confirm Android minimum version and browser targets. Flutter is the mobile baseline; a responsive Flutter web admin workspace is proposed. iOS publication and Urdu localisation are outside the baseline unless separately approved.",
+      "Team before release scope approval"
+    ],
+    [
+      "D10",
+      "Resource allocation",
+      "Confirm listing-to-resource unit mapping, combined resource claims, turnaround buffers and whether one provider can publish several listings using the same physical unit. Shared units must use one common conflict key.",
+      "Team before schema acceptance"
+    ],
+    [
+      "D11",
+      "Quality targets and hosting",
+      "Approve the pilot load profile, response-time targets, availability, backup objectives and hosting budget. Run measurements before describing any target as achieved.",
+      "Team and supervisors before pilot release"
+    ],
+    [
+      "D12",
+      "Location disclosure and pilot participation",
+      "Approve which address and coordinates are public with provider consent, which access instructions are visible only to booked consumers, and the participating Lahore areas and recruitment approach.",
+      "Team before listing publication"
+    ]
+  ],
+  "tests": [
+    [
+      "TC-01",
+      "Registration and recovery",
+      "Exercise valid and invalid sign-up, email verification, login, logout, expiry, rate limiting and recovery token reuse."
+    ],
+    [
+      "TC-02",
+      "Role and ownership isolation",
+      "Attempt protected writes, profile access and privilege escalation as unrelated users and suspended accounts."
+    ],
+    [
+      "TC-03",
+      "Provider verification",
+      "Submit missing and valid evidence, review all decisions, resubmit and test copied private-file identifiers."
+    ],
+    [
+      "TC-04",
+      "Listing lifecycle",
+      "Create each listing type, review revisions, publish, pause and archive; validate prices, capacity and blackouts."
+    ],
+    [
+      "TC-05",
+      "Discovery and directions",
+      "Use GPS and denied-permission paths, filters, compatibility, sorting, pagination, private fields and route failure."
+    ],
+    [
+      "TC-06",
+      "Booking terms and history",
+      "Validate past and reversed intervals, self-booking, captured price and policy, ownership and timezone consistency."
+    ],
+    [
+      "TC-07",
+      "Reservation race conditions",
+      "Run parallel overlapping and adjacent requests, capacity greater than one, shared resources and atomic combined allocation."
+    ],
+    [
+      "TC-08",
+      "Decline and expiry",
+      "Advance server time past expiry, decline requests and race expiry with approval; verify released holds and no strikes."
+    ],
+    [
+      "TC-09",
+      "Cancellations",
+      "Cancel Pending and Confirmed reservations by each role; retry cancellation and verify release and notifications."
+    ],
+    [
+      "TC-10",
+      "Strikes fine and appeal",
+      "Generate three eligible cancellations; test exemptions, completed reset, denied requests, fine verification and approved or rejected appeals."
+    ],
+    [
+      "TC-11",
+      "Service progress",
+      "Exercise authorised start, end, completion confirmation, premature transitions and disputed completion without hardware signals."
+    ],
+    [
+      "TC-12",
+      "Payments and fee arithmetic",
+      "Run each sandbox gateway and fine purpose; reject forged or mismatched success, verify rounding, receipt privacy and commission snapshots."
+    ],
+    [
+      "TC-13",
+      "Idempotency and reconciliation",
+      "Replay callbacks ten times, drop responses and reconcile uncertain attempts; assert one paid obligation and no duplicate credits."
+    ],
+    [
+      "TC-14",
+      "Settlement and reversal",
+      "Verify pending versus settled payout, gateway evidence matching and adjusting entries for confirmed refund or reversal."
+    ],
+    [
+      "TC-15",
+      "Reviews",
+      "Test eligibility, duplicate and invalid ratings, published aggregates, report handling and moderator visibility changes."
+    ],
+    [
+      "TC-16",
+      "Notifications and themes",
+      "Disable push permission, retry event delivery, cancel reminders and test inbox links and all light and dark UI states."
+    ],
+    [
+      "TC-17",
+      "Administration and audit",
+      "Exercise queues, report decisions, independent restrictions and policy versioning with protected audit events."
+    ],
+    [
+      "TC-18",
+      "Privacy and retention",
+      "Test personal-data request and closure, redacted public responses, accelerated expiry and active evidence holds."
+    ],
+    [
+      "TC-19",
+      "Chat and moderation",
+      "Test participant isolation and reconnect; send the accepted contact-blocking corpus and permitted service messages."
+    ],
+    [
+      "TC-20",
+      "Pilot metrics",
+      "Export a known fixture for several time periods and compare aggregates while checking sensitive-field exclusion."
+    ],
+    [
+      "TC-21",
+      "Performance and capacity",
+      "Measure p50 and p95 under the declared dataset, concurrency and mixed workload; record hardware, network and hosting."
+    ],
+    [
+      "TC-22",
+      "Availability and recovery",
+      "Monitor core services, simulate adapter failures and restore backup into isolation; reconcile finance before enabling payout."
+    ],
+    [
+      "TC-23",
+      "Security verification",
+      "Test grants, row policies, subscription and object access, secret exposure, unsafe inputs and session revocation."
+    ],
+    [
+      "TC-24",
+      "Usability and accessibility",
+      "Run first-time user tasks and inspect contrast, 200 percent text, TalkBack, keyboard access and responsive limits."
+    ],
+    [
+      "TC-25",
+      "Platform and locale",
+      "Run the exact Android and browser matrix, install and upgrade, and cross-device currency and local-time cases."
+    ],
+    [
+      "TC-26",
+      "Release readiness",
+      "Verify CI, coverage, migration and configuration isolation; close critical and high defects and record approvals."
+    ]
+  ]
+}
