@@ -472,18 +472,18 @@ void main() {
         '1 hr',
       );
 
-      // Drag/update duration slider to 2 units (snaps to 2 hrs)
+      // Drag/update duration slider in 30-minute intervals (step 3 = 1h 30m)
       final slider = tester.widget<CupertinoSlider>(
         find.byKey(const ValueKey('duration-slider')),
       );
-      expect(slider.divisions, 11); // 1..12 hr increments of 60 min
-      slider.onChanged!(2.0);
+      expect(slider.divisions, 11); // 1..12 increments of 30 min (30 min..6 hrs)
+      slider.onChanged!(3.0);
       await tester.pumpAndSettle();
       expect(
         tester
             .widget<Text>(find.byKey(const ValueKey('sheet-duration-label')))
             .data,
-        '2 hrs',
+        '1h 30m',
       );
 
       // First quote expires -> verify expired quote recovery

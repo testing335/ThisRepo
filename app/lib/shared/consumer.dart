@@ -598,7 +598,9 @@ class BookingStatusHeader extends StatelessWidget {
     final dark = t.brightness == Brightness.dark;
     final amberBg = dark ? PncPalette.darkAmberSoft : PncPalette.amberSoft;
     final amberFg = dark ? PncPalette.darkAmberInk : PncPalette.amberInk;
-    final confirmedFg = dark ? PncPalette.darkLimeOnSoft : accent.onLime;
+    final confirmedFg = dark
+        ? PncPalette.darkLimeOnSoft
+        : colors.onSecondaryContainer;
     final confirmedIcon = dark ? accent.lime : PncPalette.limeBadgeInk;
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 8),

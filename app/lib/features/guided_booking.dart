@@ -473,7 +473,7 @@ class _ServiceChoiceCard extends StatelessWidget {
     final dark = t.brightness == Brightness.dark;
     final bg = highlighted ? accent.limeContainer : colors.surface;
     final inkColor = highlighted
-        ? (dark ? colors.onSecondaryContainer : PncPalette.limeInk)
+        ? colors.onSecondaryContainer
         : colors.onSurface;
     return Semantics(
       button: true,
@@ -799,12 +799,16 @@ class _RouteSetupStepState extends State<_RouteSetupStep> {
     );
     if (result == null || !mounted) return;
     final point = GeoPoint.fromJson(result);
+    final resolvedLabel = '${result['label'] ?? ''}'.trim();
     _selectPlace(
       c,
       RoutePlace(
-        label:
-            '${point.latitude.toStringAsFixed(4)}, ${point.longitude.toStringAsFixed(4)}',
-        subtitle: PncStrings.of(context).pick('Picked on map', 'نقشے سے منتخب'),
+        label: resolvedLabel.isNotEmpty
+            ? resolvedLabel
+            : '${point.latitude.toStringAsFixed(4)}, ${point.longitude.toStringAsFixed(4)}',
+        subtitle: resolvedLabel.isNotEmpty
+            ? PncStrings.of(context).pick('Picked on map', 'نقشے سے منتخب')
+            : '${point.latitude.toStringAsFixed(4)}, ${point.longitude.toStringAsFixed(4)}',
         point: point,
       ),
       isOrigin: isOrigin,
@@ -1755,7 +1759,10 @@ class _SpotBookingSheet extends StatefulWidget {
 
 class _SpotBookingSheetState extends State<_SpotBookingSheet> {
   late DateTime _startUtc;
-  int _units = 1;
+  static const int _stepMinutes = 30;
+  static const int _minSteps = 1; // 30 min
+  static const int _maxSteps = 12; // 6 hrs
+  int _steps = 2; // Default 1 hr (2 x 30 min)
   String? _vehicleId;
   List<Json> _vehicles = const [];
   bool _loadingVehicles = true;
@@ -1770,13 +1777,14 @@ class _SpotBookingSheetState extends State<_SpotBookingSheet> {
     return value <= 0 ? 60 : value;
   }
 
-  ({int minUnits, int maxUnits}) get _bounds => bookingUnitBounds(_unitMinutes);
-
-  Duration get _selectedDuration => Duration(minutes: _units * _unitMinutes);
+  Duration get _selectedDuration => Duration(minutes: _steps * _stepMinutes);
 
   DateTime get _endUtc => _startUtc.add(_selectedDuration);
 
-  int get _estimatedMinor => _units * whole(widget.spot['rate_minor']);
+  int get _estimatedMinor {
+    final billedUnits = (_selectedDuration.inMinutes / _unitMinutes).ceil();
+    return math.max(1, billedUnits) * whole(widget.spot['rate_minor']);
+  }
 
   bool get _quoteExpired {
     if (_quote == null) return false;
@@ -1922,7 +1930,6 @@ class _SpotBookingSheetState extends State<_SpotBookingSheet> {
     final available = widget.spot['available'] != false;
     final isOwnListing = '${widget.spot['owner_id']}' == c.userId;
     final connectors = _connectorLabels();
-    final bounds = _bounds;
     final expired = _quoteExpired;
     final fareDisplay = _quote != null
         ? money(_quote!['amount_minor'])
@@ -2092,7 +2099,7 @@ class _SpotBookingSheetState extends State<_SpotBookingSheet> {
                       ),
                     ],
                     const SizedBox(height: 14),
-                    // Duration slider with deep-teal track + lime thumb (Screen 6)
+                    // Duration slider in 30-minute intervals (30 min .. 6 hrs)
                     Row(
                       children: [
                         Text(
@@ -2103,40 +2110,36 @@ class _SpotBookingSheetState extends State<_SpotBookingSheet> {
                         ),
                         const Spacer(),
                         Text(
-                          l10n.durationText(_units * _unitMinutes),
+                          l10n.durationText(_steps * _stepMinutes),
                           key: const ValueKey('sheet-duration-label'),
                           style: t.textTheme.labelMedium?.copyWith(
-                            color: colors.onSurfaceVariant,
+                            color: colors.primary,
+                            fontWeight: FontWeight.w700,
                           ),
                         ),
                       ],
                     ),
                     CupertinoSlider(
                       key: const ValueKey('duration-slider'),
-                      value: _units.toDouble(),
-                      min: bounds.minUnits.toDouble(),
-                      max: bounds.maxUnits.toDouble(),
-                      divisions: math.max(
-                        1,
-                        bounds.maxUnits - bounds.minUnits,
-                      ),
+                      value: _steps.toDouble(),
+                      min: _minSteps.toDouble(),
+                      max: _maxSteps.toDouble(),
+                      divisions: _maxSteps - _minSteps,
                       activeColor: colors.primary,
                       thumbColor: accent.lime,
-                      onChanged: bounds.maxUnits <= bounds.minUnits
-                          ? null
-                          : (v) => setState(() {
-                                _units = v.round();
-                                _invalidateQuote();
-                              }),
+                      onChanged: (v) => setState(() {
+                        _steps = v.round().clamp(_minSteps, _maxSteps);
+                        _invalidateQuote();
+                      }),
                     ),
                     Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 6),
                       child: Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          for (final step in [1, 2, 3, 4, 6])
+                          for (final mins in const [30, 120, 240, 360])
                             Text(
-                              l10n.durationText(step * _unitMinutes),
+                              l10n.durationText(mins),
                               style: t.textTheme.labelSmall?.copyWith(
                                 fontSize: 11,
                               ),

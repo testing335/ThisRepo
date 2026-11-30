@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart' as gmaps;
 import 'package:url_launcher/url_launcher.dart';
@@ -280,8 +281,8 @@ class _PncMapState extends State<PncMap> {
                 _iconCache[_iconKey(pin, theme.brightness)] ??
                 gmaps.BitmapDescriptor.defaultMarkerWithHue(
                   pin.selected
-                      ? gmaps.BitmapDescriptor.hueGreen
-                      : gmaps.BitmapDescriptor.hueCyan,
+                      ? gmaps.BitmapDescriptor.hueAzure
+                      : gmaps.BitmapDescriptor.hueBlue,
                 ),
             infoWindow: gmaps.InfoWindow(title: pin.label),
             onTap: pin.onTap,
@@ -325,6 +326,9 @@ class _PncMapState extends State<PncMap> {
             markers: markers,
             polylines: polylines,
             padding: widget.mapPadding,
+            gestureRecognizers: <Factory<OneSequenceGestureRecognizer>>{
+              Factory<OneSequenceGestureRecognizer>(EagerGestureRecognizer.new),
+            },
             compassEnabled: false,
             mapToolbarEnabled: false,
             zoomControlsEnabled: false,
