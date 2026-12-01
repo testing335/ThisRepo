@@ -1,64 +1,97 @@
 import 'package:flutter/material.dart';
 
-/// Park N Charge Palette:
-/// Light mode: Crisp Blue & White (#FFFFFF, #F4F8FD, Royal Blue #0B5ED7).
-/// Dark mode: Sleek Black & Blue (#05080F, #0B1220, Electric Blue #4DA3FF,
-/// Sky Cyan CTA #38BDF8).
+/// Park N' Charge Design System matching the Lahore Pilot UI specifications:
+/// - Signature Electric Emerald Green (#1AD766) with deep obsidian ink (#051A0D)
+/// - Crisp Light Mode (#F4F7F5 canvas, #FFFFFF elevated cards, #0D8A43 accessible green ink)
+/// - Obsidian Emerald Dark Mode (#060D0A canvas, #0E1713 cards, #1FE06E bright emerald accents)
+/// - Royal Parking Blue (#2563EB / #6495FF) & Lime EV Spark (#B8F84D)
 abstract final class PncPalette {
-  // Brand — Light (Blue & White)
-  static const forestTeal = Color(0xFF0B5ED7);
-  static const forestTealPressed = Color(0xFF084298);
-  static const drawerTeal = Color(0xFF08142C);
-  static const tealTint = Color(0xFFE3EEFF);
-  static const tealOnTint = Color(0xFF073B8C);
+  // Brand Emerald & Spark
+  static const emerald = Color(0xFF1AD766);
+  static const emeraldBright = Color(0xFF1FE06E);
+  static const emeraldDeep = Color(0xFF0A853E);
+  static const emeraldOnBright = Color(0xFF051A0D);
+  static const emeraldSoftLight = Color(0xFFE6FAEE);
+  static const emeraldSoftDark = Color(0xFF0C2618);
+  static const emeraldBorderLight = Color(0xFF9DEAB9);
+  static const emeraldBorderDark = Color(0xFF1A4B2E);
 
-  static const lime = Color(0xFF1A73E8);
-  static const limeSoft = Color(0xFFDFECFF);
-  static const limeInk = Color(0xFFFFFFFF);
-  static const limeBadgeInk = Color(0xFF0B4DB8);
+  // Parking Blue & EV Lime (Service Selection cards & badges)
+  static const parkingBlue = Color(0xFF2563EB);
+  static const parkingBlueLight = Color(0xFF6495FF);
+  static const parkingBlueCardTop = Color(0xFF1B2B65);
+  static const parkingBlueCardBottom = Color(0xFF121C47);
+  static const parkingSoftLight = Color(0xFFEAF2FF);
+  static const parkingSoftDark = Color(0xFF10224A);
+  static const parkingInkLight = Color(0xFF1D4ED8);
 
-  // Status
-  static const amberSoft = Color(0xFFFFF4E0);
-  static const amberInk = Color(0xFF8A510A);
-  static const darkAmberSoft = Color(0xFF281D0D);
-  static const darkAmberInk = Color(0xFFF7BA52);
-  static const coralLogout = Color(0xFFFF7A6B);
+  static const chargingLime = Color(0xFFB8F84D);
+  static const chargingCardTop = Color(0xFF0B3D24);
+  static const chargingCardBottom = Color(0xFF082719);
+
+  // Compatibility brand tokens
+  static const forestTeal = emeraldDeep;
+  static const forestTealPressed = Color(0xFF076B31);
+  static const drawerTeal = Color(0xFF08140F);
+  static const tealTint = emeraldSoftLight;
+  static const tealOnTint = Color(0xFF086930);
+
+  static const lime = emerald;
+  static const limeSoft = emeraldSoftLight;
+  static const limeInk = emeraldOnBright;
+  static const limeBadgeInk = emeraldDeep;
+
+  // Status colors
+  static const amberSoft = Color(0xFFFFF8E6);
+  static const amberInk = Color(0xFF9A5B04);
+  static const darkAmberSoft = Color(0xFF241B0B);
+  static const darkAmberInk = Color(0xFFF5B841);
+  static const darkAmberBorder = Color(0xFF5A4216);
+
+  static const redSoft = Color(0xFFFEF2F2);
+  static const redBorder = Color(0xFFFECACA);
+  static const redInk = Color(0xFFB91C1C);
+  static const darkRedSoft = Color(0xFF261214);
+  static const darkRedBorder = Color(0xFF5C2428);
+  static const darkRedInk = Color(0xFFFF857A);
+  static const coralLogout = Color(0xFFE5484D);
   static const mapBlueDot = Color(0xFF2563EB);
 
-  // Light surfaces & ink (Blue & White)
-  static const canvas = Color(0xFFF4F8FD);
+  // Light surfaces & ink
+  static const canvas = Color(0xFFF4F7F5);
   static const surface = Color(0xFFFFFFFF);
-  static const fill = Color(0xFFEAF1FB);
-  static const segmentTrack = Color(0xFFE1EBF8);
-  static const hairline = Color(0xFFD4E1F2);
-  static const ink = Color(0xFF0B1629);
-  static const mutedInk = Color(0xFF4B5E7A);
+  static const fill = Color(0xFFEEF3F0);
+  static const segmentTrack = Color(0xFFE6ECE9);
+  static const hairline = Color(0xFFE0E7E3);
+  static const ink = Color(0xFF0D1713);
+  static const mutedInk = Color(0xFF5E6E67);
 
-  // Dark surfaces & ink (Black & Blue)
-  static const darkCanvas = Color(0xFF05080F);
-  static const darkSurface = Color(0xFF0B1220);
-  static const darkSurfaceElevated = Color(0xFF101A2E);
-  static const darkFill = Color(0xFF111D33);
-  static const darkTrack = Color(0xFF101B30);
-  static const darkHairline = Color(0xFF1E2F4D);
-  static const darkTeal = Color(0xFF4DA3FF);
-  static const darkDeepTeal = Color(0xFF0F3B7A);
-  static const darkTealTint = Color(0xFF0F2747);
-  static const darkTealOnTint = Color(0xFFCFE5FF);
-  static const darkInk = Color(0xFFF2F6FC);
-  static const darkMuted = Color(0xFF93A8C7);
-  static const darkLime = Color(0xFF38BDF8);
-  static const darkLimeInk = Color(0xFF041526);
-  static const darkLimeSoft = Color(0xFF0E2944);
-  static const darkLimeOnSoft = Color(0xFFBAE6FD);
+  // Dark surfaces & ink
+  static const darkCanvas = Color(0xFF060D0A);
+  static const darkNavyCanvas = Color(0xFF070B16);
+  static const darkSurface = Color(0xFF0E1713);
+  static const darkSurfaceElevated = Color(0xFF14211B);
+  static const darkFill = Color(0xFF111D17);
+  static const darkTrack = Color(0xFF111B16);
+  static const darkHairline = Color(0xFF1E3027);
+  static const darkTeal = emeraldBright;
+  static const darkDeepTeal = Color(0xFF0B2E1B);
+  static const darkTealTint = emeraldSoftDark;
+  static const darkTealOnTint = Color(0xFF8EF3B4);
+  static const darkInk = Color(0xFFF2F8F4);
+  static const darkMuted = Color(0xFF8CA196);
+  static const darkLime = emeraldBright;
+  static const darkLimeInk = emeraldOnBright;
+  static const darkLimeSoft = emeraldSoftDark;
+  static const darkLimeOnSoft = Color(0xFF8EF3B4);
 
   // Compatibility aliases
-  static const teal = forestTeal;
-  static const electric = darkLime;
+  static const teal = emeraldDeep;
+  static const electric = emeraldBright;
   static const groupedBackground = canvas;
   static const darkBackground = darkCanvas;
-  static const systemBlue = mapBlueDot;
-  static const systemGreen = Color(0xFF38BDF8);
+  static const systemBlue = parkingBlue;
+  static const systemGreen = emerald;
   static const systemOrange = darkAmberInk;
   static const systemRed = coralLogout;
   static const systemIndigo = Color(0xFF6366F1);
@@ -66,11 +99,12 @@ abstract final class PncPalette {
 }
 
 abstract final class PncRadius {
-  static const double row = 16;
-  static const double control = 12;
-  static const double button = 28;
-  static const double tile = 10;
-  static const double sheet = 24;
+  static const double row = 18;
+  static const double control = 14;
+  static const double button = 16;
+  static const double pill = 28;
+  static const double tile = 12;
+  static const double sheet = 26;
 }
 
 @immutable
@@ -94,9 +128,9 @@ class PncAccentTheme extends ThemeExtension<PncAccentTheme> {
   static PncAccentTheme of(BuildContext context) =>
       Theme.of(context).extension<PncAccentTheme>() ??
       const PncAccentTheme(
-        lime: PncPalette.darkLime,
-        onLime: PncPalette.limeInk,
-        limeContainer: PncPalette.darkLimeSoft,
+        lime: PncPalette.emeraldBright,
+        onLime: PncPalette.emeraldOnBright,
+        limeContainer: PncPalette.emeraldSoftDark,
         groupedSurface: PncPalette.darkFill,
         controlTrack: PncPalette.darkTrack,
         hairline: PncPalette.darkHairline,
@@ -138,7 +172,8 @@ class PncAccentTheme extends ThemeExtension<PncAccentTheme> {
 
 ThemeData appTheme(Brightness brightness) {
   final dark = brightness == Brightness.dark;
-  final primary = dark ? PncPalette.darkTeal : PncPalette.forestTeal;
+  final primary = dark ? PncPalette.emeraldBright : PncPalette.emeraldDeep;
+  final ctaFill = dark ? PncPalette.emeraldBright : PncPalette.emerald;
   final background = dark ? PncPalette.darkCanvas : PncPalette.canvas;
   final surface = dark ? PncPalette.darkSurface : PncPalette.surface;
   final hairline = dark ? PncPalette.darkHairline : PncPalette.hairline;
@@ -148,21 +183,23 @@ ThemeData appTheme(Brightness brightness) {
   final secondaryLabel = dark ? PncPalette.darkMuted : PncPalette.mutedInk;
 
   final colors = ColorScheme.fromSeed(
-    seedColor: PncPalette.forestTeal,
+    seedColor: PncPalette.emerald,
     brightness: brightness,
   ).copyWith(
     primary: primary,
-    onPrimary: dark ? PncPalette.darkLimeInk : const Color(0xFFFFFFFF),
-    primaryContainer: dark ? PncPalette.darkTealTint : PncPalette.tealTint,
+    onPrimary: dark ? PncPalette.emeraldOnBright : const Color(0xFFFFFFFF),
+    primaryContainer:
+        dark ? PncPalette.emeraldSoftDark : PncPalette.emeraldSoftLight,
     onPrimaryContainer:
         dark ? PncPalette.darkTealOnTint : PncPalette.tealOnTint,
-    secondary: dark ? PncPalette.darkLime : PncPalette.limeBadgeInk,
-    onSecondary: dark ? PncPalette.darkLimeInk : const Color(0xFFFFFFFF),
-    secondaryContainer: dark ? PncPalette.darkLimeSoft : PncPalette.limeSoft,
+    secondary: dark ? PncPalette.emeraldBright : PncPalette.parkingBlue,
+    onSecondary: dark ? PncPalette.emeraldOnBright : const Color(0xFFFFFFFF),
+    secondaryContainer:
+        dark ? PncPalette.parkingSoftDark : PncPalette.parkingSoftLight,
     onSecondaryContainer:
-        dark ? PncPalette.darkLimeOnSoft : PncPalette.tealOnTint,
-    tertiary: dark ? PncPalette.darkLime : PncPalette.lime,
-    onTertiary: dark ? PncPalette.darkLimeInk : PncPalette.limeInk,
+        dark ? const Color(0xFF93C5FD) : PncPalette.parkingInkLight,
+    tertiary: ctaFill,
+    onTertiary: PncPalette.emeraldOnBright,
     surface: surface,
     surfaceContainerLowest: surface,
     surfaceContainerLow: surface,
@@ -173,10 +210,10 @@ ThemeData appTheme(Brightness brightness) {
     onSurfaceVariant: secondaryLabel,
     outline: secondaryLabel,
     outlineVariant: hairline,
-    error: dark ? const Color(0xFFFF8F85) : const Color(0xFFC52C26),
+    error: dark ? PncPalette.darkRedInk : PncPalette.redInk,
     onError: dark ? const Color(0xFF3B0504) : const Color(0xFFFFFFFF),
-    errorContainer: dark ? const Color(0xFF3E1818) : const Color(0xFFFFECEA),
-    onErrorContainer: dark ? const Color(0xFFFFD8D4) : const Color(0xFF831814),
+    errorContainer: dark ? PncPalette.darkRedSoft : PncPalette.redSoft,
+    onErrorContainer: dark ? const Color(0xFFFFD0CC) : PncPalette.redInk,
     surfaceTint: Colors.transparent,
   );
 
@@ -187,9 +224,10 @@ ThemeData appTheme(Brightness brightness) {
     fontFamily: 'Inter',
     extensions: [
       PncAccentTheme(
-        lime: dark ? PncPalette.darkLime : PncPalette.lime,
-        onLime: dark ? PncPalette.darkLimeInk : PncPalette.limeInk,
-        limeContainer: dark ? PncPalette.darkLimeSoft : PncPalette.limeSoft,
+        lime: ctaFill,
+        onLime: PncPalette.emeraldOnBright,
+        limeContainer:
+            dark ? PncPalette.emeraldSoftDark : PncPalette.emeraldSoftLight,
         groupedSurface: fill,
         controlTrack: track,
         hairline: hairline,
@@ -203,7 +241,7 @@ ThemeData appTheme(Brightness brightness) {
 
   final cardShape = RoundedRectangleBorder(
     borderRadius: BorderRadius.circular(PncRadius.row),
-    side: dark ? BorderSide(color: hairline, width: 1) : BorderSide.none,
+    side: BorderSide(color: hairline, width: 1),
   );
   final pillShape = RoundedRectangleBorder(
     borderRadius: BorderRadius.circular(PncRadius.button),
@@ -216,8 +254,8 @@ ThemeData appTheme(Brightness brightness) {
   return base.copyWith(
     scaffoldBackgroundColor: background,
     canvasColor: background,
-    splashColor: primary.withValues(alpha: 0.08),
-    highlightColor: primary.withValues(alpha: 0.05),
+    splashColor: ctaFill.withValues(alpha: 0.1),
+    highlightColor: ctaFill.withValues(alpha: 0.06),
     textTheme: text.copyWith(
       displaySmall: text.displaySmall?.copyWith(
         fontSize: 32,
@@ -269,7 +307,7 @@ ThemeData appTheme(Brightness brightness) {
       ),
       labelLarge: text.labelLarge?.copyWith(
         fontSize: 15,
-        fontWeight: FontWeight.w600,
+        fontWeight: FontWeight.w700,
         letterSpacing: -0.15,
       ),
       labelMedium: text.labelMedium?.copyWith(
@@ -286,22 +324,22 @@ ThemeData appTheme(Brightness brightness) {
     appBarTheme: AppBarTheme(
       backgroundColor: background,
       foregroundColor: label,
-      centerTitle: true,
+      centerTitle: false,
       elevation: 0,
       scrolledUnderElevation: 0,
       surfaceTintColor: Colors.transparent,
-      titleTextStyle: text.titleMedium?.copyWith(
+      titleTextStyle: text.titleLarge?.copyWith(
         color: label,
-        fontSize: 17,
-        fontWeight: FontWeight.w600,
-        letterSpacing: -0.3,
+        fontSize: 19,
+        fontWeight: FontWeight.w700,
+        letterSpacing: -0.35,
       ),
     ),
     cardTheme: CardThemeData(
       color: surface,
       surfaceTintColor: Colors.transparent,
-      shadowColor: Colors.black.withValues(alpha: dark ? 0.35 : 0.06),
-      elevation: dark ? 0 : 1,
+      shadowColor: Colors.black.withValues(alpha: dark ? 0.35 : 0.04),
+      elevation: dark ? 0 : 0.5,
       margin: EdgeInsets.zero,
       shape: cardShape,
     ),
@@ -319,14 +357,14 @@ ThemeData appTheme(Brightness brightness) {
       surfaceTintColor: Colors.transparent,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(18),
-        side: dark ? BorderSide(color: hairline) : BorderSide.none,
+        side: BorderSide(color: hairline),
       ),
     ),
-    drawerTheme: const DrawerThemeData(
-      backgroundColor: PncPalette.drawerTeal,
+    drawerTheme: DrawerThemeData(
+      backgroundColor: dark ? PncPalette.darkSurface : PncPalette.canvas,
       surfaceTintColor: Colors.transparent,
       elevation: 0,
-      shape: RoundedRectangleBorder(),
+      shape: const RoundedRectangleBorder(),
     ),
     inputDecorationTheme: InputDecorationTheme(
       filled: true,
@@ -338,7 +376,7 @@ ThemeData appTheme(Brightness brightness) {
       enabledBorder: fieldBorder,
       focusedBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(PncRadius.control),
-        borderSide: BorderSide(color: primary, width: 1.5),
+        borderSide: BorderSide(color: ctaFill, width: 1.5),
       ),
       errorBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(PncRadius.control),
@@ -353,8 +391,8 @@ ThemeData appTheme(Brightness brightness) {
       style: FilledButton.styleFrom(
         minimumSize: const Size(48, 52),
         elevation: 0,
-        backgroundColor: primary,
-        foregroundColor: colors.onPrimary,
+        backgroundColor: ctaFill,
+        foregroundColor: PncPalette.emeraldOnBright,
         disabledBackgroundColor: track,
         disabledForegroundColor: secondaryLabel,
         textStyle: text.labelLarge?.copyWith(
@@ -371,7 +409,7 @@ ThemeData appTheme(Brightness brightness) {
         minimumSize: const Size(48, 50),
         foregroundColor: label,
         backgroundColor: dark ? PncPalette.darkSurfaceElevated : surface,
-        side: BorderSide(color: hairline, width: 1.1),
+        side: BorderSide(color: hairline, width: 1.2),
         textStyle: text.labelLarge?.copyWith(
           fontSize: 15,
           fontWeight: FontWeight.w600,
@@ -392,14 +430,16 @@ ThemeData appTheme(Brightness brightness) {
       ),
     ),
     navigationBarTheme: NavigationBarThemeData(
-      backgroundColor: surface,
-      indicatorColor: colors.primaryContainer,
+      backgroundColor: dark ? PncPalette.darkNavyCanvas : surface,
+      indicatorColor: Colors.transparent,
       surfaceTintColor: Colors.transparent,
       elevation: 0,
       iconTheme: WidgetStateProperty.resolveWith(
         (s) => IconThemeData(
           size: 24,
-          color: s.contains(WidgetState.selected) ? primary : secondaryLabel,
+          color: s.contains(WidgetState.selected)
+              ? (dark ? PncPalette.chargingLime : PncPalette.emeraldDeep)
+              : secondaryLabel,
         ),
       ),
       labelTextStyle: WidgetStateProperty.resolveWith(
@@ -408,7 +448,9 @@ ThemeData appTheme(Brightness brightness) {
           fontWeight: s.contains(WidgetState.selected)
               ? FontWeight.w700
               : FontWeight.w500,
-          color: s.contains(WidgetState.selected) ? primary : secondaryLabel,
+          color: s.contains(WidgetState.selected)
+              ? (dark ? PncPalette.chargingLime : PncPalette.emeraldDeep)
+              : secondaryLabel,
         ),
       ),
     ),
@@ -420,11 +462,11 @@ ThemeData appTheme(Brightness brightness) {
     ),
     chipTheme: base.chipTheme.copyWith(
       side: BorderSide(color: hairline),
-      backgroundColor: fill,
-      selectedColor: colors.primaryContainer,
+      backgroundColor: surface,
+      selectedColor: dark ? PncPalette.emeraldBright : PncPalette.ink,
       showCheckmark: false,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
     ),
     dividerTheme: DividerThemeData(color: hairline, space: 1, thickness: 0.75),
     snackBarTheme: SnackBarThemeData(

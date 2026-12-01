@@ -239,9 +239,7 @@ void main() {
       await tester.tap(find.text('Next'));
       await tester.pumpAndSettle();
       expect(api.requests.last['offset'], 20);
-      await tester.tap(find.byType(DropdownButtonFormField<String>));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Confirmed').last);
+      await tester.tap(find.text('Confirmed').first);
       await tester.pumpAndSettle();
       expect(api.requests.last['status'], 'confirmed');
       expect(api.requests.last['offset'], 0);
@@ -316,7 +314,7 @@ void main() {
     expect(find.textContaining('11-digit wallet phone'), findsOneWidget);
     expect(api.requests.where((r) => r['action'] == 'initiate'), isEmpty);
   });
-  testWidgets('Guided shell starts at service selection and drawer preserves route', (
+  testWidgets('Guided shell starts at service selection and drawer preserves location', (
     tester,
   ) async {
     final api = await screenApi(tester);
@@ -327,12 +325,12 @@ void main() {
       Brightness.dark,
       wrapInScaffold: false,
     );
-    expect(find.text('What’re you looking for?'), findsOneWidget);
-    await tester.tap(find.byKey(const ValueKey('service-choice-parking')));
+    expect(find.text('What do you need today?'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('service-parking')));
     await tester.pumpAndSettle();
-    expect(find.text('Where are you headed?'), findsOneWidget);
+    expect(find.text('Enter your location'), findsOneWidget);
     await tester.enterText(
-      find.byKey(const ValueKey('route-destination-field')),
+      find.byKey(const ValueKey('location-search-input')),
       'Gulberg',
     );
     await tester.pumpAndSettle();
@@ -341,11 +339,11 @@ void main() {
     expect(find.byKey(const ValueKey('pnc-menu-drawer')), findsOneWidget);
     await tester.tap(find.byTooltip('Close menu'));
     await tester.pumpAndSettle();
-    expect(find.text('Where are you headed?'), findsOneWidget);
+    expect(find.text('Enter your location'), findsOneWidget);
     expect(
       tester
           .widget<TextField>(
-            find.byKey(const ValueKey('route-destination-field')),
+            find.byKey(const ValueKey('location-search-input')),
           )
           .controller!
           .text,

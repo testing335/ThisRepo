@@ -2,12 +2,13 @@ import 'package:flutter/material.dart';
 
 import '../core/domain.dart';
 import '../core/location.dart';
-import '../data/location_service.dart';
-import '../shared/map_view.dart';
 import '../core/session.dart';
-import '../shared/widgets.dart';
+import '../core/theme.dart';
+import '../data/location_service.dart';
 import '../shared/consumer.dart';
 import '../shared/forms.dart';
+import '../shared/map_view.dart';
+import '../shared/widgets.dart';
 import 'booking_request.dart';
 import 'location_picker.dart';
 import 'messages.dart';
@@ -22,9 +23,8 @@ class _ExplorePageState extends State<ExplorePage> {
   final area = TextEditingController(), price = TextEditingController();
   String type = 'all', sort = 'distance';
   double radius = 25, lat = 31.5204, lng = 74.3587;
-  bool map = false, filterTime = false;
+  bool map = false;
   String? vehicle, searchError;
-  DateTime? start, end;
   Json filters = {
     'latitude': 31.5204,
     'longitude': 74.3587,
@@ -32,6 +32,7 @@ class _ExplorePageState extends State<ExplorePage> {
     'sort': 'distance',
   };
   int page = 0;
+
   @override
   void dispose() {
     area.dispose();
@@ -41,15 +42,8 @@ class _ExplorePageState extends State<ExplorePage> {
 
   void search() {
     try {
-      final maximum = price.text.trim().isEmpty
-          ? null
-          : minorFromInput(price.text);
-      if (filterTime &&
-          (start == null || end == null || !end!.isAfter(start!))) {
-        throw const FormatException(
-          'Choose a start and end time for your search.',
-        );
-      }
+      final maximum =
+          price.text.trim().isEmpty ? null : minorFromInput(price.text);
       FocusScope.of(context).unfocus();
       setState(() {
         searchError = null;
@@ -63,8 +57,6 @@ class _ExplorePageState extends State<ExplorePage> {
           'longitude': lng,
           if (maximum != null) 'max_hourly_minor': maximum,
           if (vehicle != null) 'vehicle_id': vehicle,
-          if (filterTime) 'starts_at': start!.toIso8601String(),
-          if (filterTime) 'ends_at': end!.toIso8601String(),
         };
       });
     } catch (e) {
@@ -80,100 +72,56 @@ class _ExplorePageState extends State<ExplorePage> {
       sort = 'distance';
       radius = 25;
       vehicle = null;
-      filterTime = false;
-      start = null;
-      end = null;
     });
     search();
   }
 
-  Future<void> editFilters() async {
-    await showModalBottomSheet<void>(context: context, isScrollControlled: true, useSafeArea: true,
-      builder: (context) => StatefulBuilder(builder: (context, modalSetState) {
-        void update(VoidCallback change) {setState(change); modalSetState(() {});}
-        return FractionallySizedBox(heightFactor: 0.9, child: PageBody(padding: const EdgeInsets.all(24), children: [
-          Text('Search filters', style: Theme.of(context).textTheme.headlineSmall),
-
-              TextField(
-                controller: price,
-                keyboardType: const TextInputType.numberWithOptions(
-                  decimal: true,
-                ),
-                decoration: const InputDecoration(
-                  labelText: 'Maximum hourly price · PKR',
-                ),
-              ),
-              const SizedBox(height: 16),
-              DropdownButtonFormField<String>(
-                key: ValueKey('sort-$sort'),
-                initialValue: sort,
-                decoration: const InputDecoration(labelText: 'Sort results'),
-                items: const [
-                  DropdownMenuItem(
-                    value: 'distance',
-                    child: Text('Nearest first'),
-                  ),
-                  DropdownMenuItem(value: 'price', child: Text('Lowest price')),
-                ],
-                onChanged: (v) => update(() => sort = v!),
-              ),
-              const SizedBox(height: 16),
-              QueryView(
-                action: 'vehicles',
-                builder: (context, v) => DropdownButtonFormField<String>(
-                  key: ValueKey('vehicle-$vehicle'),
-                  initialValue: records(v).any((r) => r['id'] == vehicle)
-                      ? vehicle
-                      : null,
-                  isExpanded: true,
-                  decoration: const InputDecoration(
-                    labelText: 'Vehicle compatibility',
-                  ),
-                  items: [
-                    const DropdownMenuItem<String>(
-                      value: null,
-                      child: Text('Any vehicle'),
+  @override
+  Widget build(BuildContext context) {
+    final t = Theme.of(context), c = t.colorScheme;
+    return RefreshIndicator(
+      onRefresh: () async => AppScope.of(context).changed(),
+      child: ListView(
+        keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.fromLTRB(18, 16, 18, 24),
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: TextField(
+                  controller: area,
+                  textInputAction: TextInputAction.search,
+                  onSubmitted: (_) => search(),
+                  decoration: InputDecoration(
+                    hintText: 'Search Lahore hubs…',
+                    prefixIcon: const Icon(Icons.search_rounded),
+                    suffixIcon: IconButton(
+                      tooltip: 'Use GPS',
+                      onPressed: () async {
+                        final p = await LocationService.current();
+                        if (!mounted) return;
+                        setState(() {
+                          lat = p.latitude;
+                          lng = p.longitude;
+                        });
+                        search();
+                      },
+                      icon: const Icon(Icons.gps_fixed_rounded),
                     ),
-                    for (final r in records(v))
-                      DropdownMenuItem(
-                        value: '${r['id']}',
-                        child: Text('${r['label']} · ${label(r['category'])}'),
-                      ),
-                  ],
-                  onChanged: (v) => update(() => vehicle = v),
+                  ),
                 ),
               ),
-              const SizedBox(height: 16),
-              Text('Search radius: ${radius.toInt()} km'),
-              Slider(
-                value: radius,
-                min: 1,
-                max: 100,
-                divisions: 99,
-                label: '${radius.toInt()} km',
-                onChanged: (v) => update(() => radius = v),
-              ),
-              TaskButton(
-                label: 'Use my current location',
-                task: (_) async {
-                  final p = await LocationService.current();
-                  if (!mounted) return;
-                  update(() {
-                    lat = p.latitude;
-                    lng = p.longitude;
-                  });
-                  search();
-                },
-              ),
-              const SizedBox(height: 12),
-              OutlinedButton.icon(
+              const SizedBox(width: 8),
+              IconButton(
+                tooltip: 'Pin on map',
                 onPressed: () async {
                   final r = await openPage<Json>(
                     context,
                     LocationPicker(latitude: lat, longitude: lng),
                   );
                   if (r != null && mounted) {
-                    update(() {
+                    setState(() {
                       lat = number(r['latitude']);
                       lng = number(r['longitude']);
                     });
@@ -181,88 +129,120 @@ class _ExplorePageState extends State<ExplorePage> {
                   }
                 },
                 icon: const Icon(Icons.place_outlined),
-                label: const Text('Choose a search location'),
               ),
-              SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                title: const Text('Check a time interval'),
-                value: filterTime,
-                onChanged: (v) => update(() => filterTime = v),
-              ),
-              if (filterTime)
-                IntervalPicker(
-                  onChanged: (s, e) {
-                    start = s;
-                    end = e;
-                  },
-                ),
-              TextButton(onPressed: reset, child: const Text('Reset filters')),
-          FilledButton(onPressed: () {search(); Navigator.pop(context);}, child: const Text('Apply filters')),
-        ]));
-      }));
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final t = Theme.of(context), c = t.colorScheme;
-    return RefreshIndicator(onRefresh: () async {AppScope.of(context).changed();}, child: ListView(
-      keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-      physics: const AlwaysScrollableScrollPhysics(), children: [
-        Padding(padding: const EdgeInsets.fromLTRB(24, 22, 16, 20), child: Row(children: [
-          Expanded(child: InkWell(onTap: () async {
-            final r = await openPage<Json>(context, LocationPicker(latitude: lat, longitude: lng));
-            if (r != null && mounted) {setState(() {lat = number(r['latitude']); lng = number(r['longitude']);}); search();}
-          }, child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text('SEARCH LOCATION', style: t.textTheme.labelSmall?.copyWith(color: c.onSurfaceVariant, letterSpacing: 1)),
-            const SizedBox(height: 7), Row(children: [PncIcon('pin', size: 18, color: c.primary), const SizedBox(width: 7),
-              Expanded(child: Text(area.text.isEmpty ? 'Lahore, Pakistan' : area.text, style: t.textTheme.titleMedium)), const PncIcon('next', size: 14)]),
-          ]))),
-          IconButton(tooltip: 'Notifications', onPressed: () => openPage<void>(context, const NotificationsPage()), icon: const PncIcon('bell')),
-        ])),
-        Padding(padding: const EdgeInsets.symmetric(horizontal: 24), child: TextField(controller: area,
-          textInputAction: TextInputAction.search, onSubmitted: (_) => search(), decoration: InputDecoration(
-            hintText: 'Where are you heading?', prefixIcon: const Padding(padding: EdgeInsets.all(14), child: PncIcon('search')),
-            suffixIcon: IconButton(tooltip: 'Search listings', onPressed: search, icon: const PncIcon('next'))))),
-        const SizedBox(height: 14),
-        Padding(padding: const EdgeInsets.only(left: 24, right: 12), child: Row(children: [
-          Expanded(child: SingleChildScrollView(scrollDirection: Axis.horizontal, child: Row(children: [
-            for (final service in ['all', 'parking', 'charging', 'combined']) Padding(padding: const EdgeInsets.only(right: 8), child: ChoiceChip(
-              label: Text(switch(service) {'all' => 'All spaces', 'parking' => 'Parking', 'charging' => 'EV charging', _ => 'Park + charge'}),
-              labelStyle: TextStyle(fontSize: 12, color: type == service ? c.onPrimary : c.onSurface),
-              selectedColor: c.primary, backgroundColor: c.surface,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24), side: BorderSide(color: c.outlineVariant)),
-              selected: type == service, onSelected: (_) {setState(() => type = service); search();})),
-          ]))), IconButton(tooltip: 'Search filters', onPressed: editFilters, icon: const PncIcon('filter')),
-        ])),
-        if (searchError != null) Padding(padding: const EdgeInsets.all(24), child: Info(searchError!, warning: true)),
-        QueryView(action: 'search', data: {...filters, 'limit': 20, 'offset': page * 20}, builder: (context, value) {
-          final rows = records(value);
-          return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            if (map) Padding(padding: const EdgeInsets.symmetric(horizontal: 24), child: PncMap(
-              center: GeoPoint(lat, lng),
-              pins: [for (final row in rows)
-                if (GeoPoint.tryFromJson(row) case final GeoPoint point)
-                  MapPin(id: '${row['id']}', point: point,
-                    label: '${row['title']} · ${listingRate(row)}',
-                    onTap: () => openPage<void>(context, ListingPage(id: '${row['id']}'))),
+            ],
+          ),
+          const SizedBox(height: 12),
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              children: [
+                for (final service in ['all', 'parking', 'charging', 'combined'])
+                  Padding(
+                    padding: const EdgeInsets.only(right: 8),
+                    child: ChoiceChip(
+                      label: Text(
+                        switch (service) {
+                          'all' => 'All spaces',
+                          'parking' => 'Parking',
+                          'charging' => 'Charging',
+                          _ => 'Parking + Charging',
+                        },
+                      ),
+                      selected: type == service,
+                      onSelected: (_) {
+                        setState(() => type = service);
+                        search();
+                      },
+                    ),
+                  ),
               ],
-            )),
-            Padding(padding: const EdgeInsets.fromLTRB(24, 16, 16, 12), child: Row(children: [
-              Expanded(child: Text(map ? 'Near you' : 'Spaces near you', style: t.textTheme.titleLarge)),
-              TextButton.icon(onPressed: () => setState(() => map = !map), icon: PncIcon(map ? 'grid' : 'pin', size: 18, color: c.primary), label: Text(map ? 'List' : 'Map')),
-            ])),
-            if (rows.isEmpty) Padding(padding: const EdgeInsets.symmetric(horizontal: 24), child: EmptyState(title: 'No spaces found here',
-              message: 'Try a wider radius or clear your filters. Only approved, available listings appear in search.', icon: Icons.travel_explore,
-              action: OutlinedButton(onPressed: reset, child: const Text('Reset search')))),
-            for (final row in rows) Padding(padding: const EdgeInsets.fromLTRB(24, 0, 24, 14), child: ListingTile(key: ValueKey(row['id']), listing: row)),
-            if (page > 0 || rows.length == 20) Padding(padding: const EdgeInsets.all(24), child: Wrap(spacing: 12, children: [
-              if (page > 0) OutlinedButton(onPressed: () => setState(() => page--), child: const Text('Previous')),
-              if (rows.length == 20) OutlinedButton(onPressed: () => setState(() => page++), child: const Text('Next')),
-            ])),
-            const Padding(padding: EdgeInsets.fromLTRB(24, 4, 24, 24), child: Text('Prices are shown for each listing’s billing interval.')),
-          ]);
-        }),
-      ]));
+            ),
+          ),
+          if (searchError != null) ...[
+            const SizedBox(height: 10),
+            Info(searchError!, warning: true),
+          ],
+          const SizedBox(height: 12),
+          QueryView(
+            action: 'search',
+            data: {...filters, 'limit': 20, 'offset': page * 20},
+            builder: (context, value) {
+              final rows = records(value);
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          '${rows.length} approved spaces',
+                          style: t.textTheme.titleMedium,
+                        ),
+                      ),
+                      TextButton.icon(
+                        onPressed: () => setState(() => map = !map),
+                        icon: Icon(
+                          map ? Icons.view_list_rounded : Icons.map_outlined,
+                          size: 18,
+                          color: c.primary,
+                        ),
+                        label: Text(map ? 'List' : 'MapLibre'),
+                      ),
+                    ],
+                  ),
+                  if (map) ...[
+                    PncMap(
+                      center: GeoPoint(lat, lng),
+                      pins: [
+                        for (final row in rows)
+                          if (GeoPoint.tryFromJson(row) case final GeoPoint pt)
+                            MapPin(
+                              id: '${row['id']}',
+                              point: pt,
+                              label: '${row['title']} · ${compactRate(row)}',
+                              badgeText: compactRate(row),
+                              serviceType:
+                                  '${row['service_type'] ?? 'parking'}',
+                              onTap: () => openPage<void>(
+                                context,
+                                ListingPage(id: '${row['id']}'),
+                              ),
+                            ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                  ],
+                  if (rows.isEmpty)
+                    EmptyState(
+                      title: 'No spaces found here',
+                      message:
+                          'Try a wider radius or reset filters to see approved Lahore hubs.',
+                      icon: Icons.travel_explore,
+                      action: OutlinedButton(
+                        onPressed: reset,
+                        child: const Text('Reset search'),
+                      ),
+                    ),
+                  for (var i = 0; i < rows.length; i++) ...[
+                    ListingSummaryCard(
+                      key: ValueKey(rows[i]['id']),
+                      listing: rows[i],
+                      highlighted: i == 0,
+                      onTap: () => openPage<void>(
+                        context,
+                        ListingPage(id: '${rows[i]['id']}'),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                  ],
+                ],
+              );
+            },
+          ),
+        ],
+      ),
+    );
   }
 }
 
@@ -270,98 +250,947 @@ class ListingTile extends StatelessWidget {
   final Json listing;
   const ListingTile({super.key, required this.listing});
   @override
-  Widget build(BuildContext context) => ListingSummaryCard(listing: listing,
-    onTap: () => openPage<void>(context, ListingPage(id: '${listing['id']}')));
+  Widget build(BuildContext context) => ListingSummaryCard(
+    listing: listing,
+    onTap: () => openPage<void>(context, ListingPage(id: '${listing['id']}')),
+  );
 }
+
 class SavedPage extends StatelessWidget {
   final bool embedded;
   const SavedPage({super.key, this.embedded = false});
   @override
   Widget build(BuildContext context) {
-    final body = QueryView(action: 'favourites', builder: (context, value) => PageBody(padding: const EdgeInsets.all(24), children: [
-      const PageHeading('Your saved spaces', subtitle: 'Keep the places you want to return to in one place.'),
-      if (records(value).isEmpty) const EmptyState(title: 'Save a space for later', message: 'Tap the heart on a space’s details to find it here.', icon: Icons.favorite_outline),
-      for (final r in records(value)) ListingTile(listing: r),
-    ]));
-    return embedded ? body : Scaffold(appBar: AppBar(title: const Text('Saved listings')), body: body);
+    final body = QueryView(
+      action: 'favourites',
+      builder: (context, value) => PageBody(
+        padding: const EdgeInsets.all(20),
+        children: [
+          const PageHeading(
+            'Saved listings',
+            subtitle: 'Quickly return to your favourite Lahore parking and EV hubs.',
+          ),
+          if (records(value).isEmpty)
+            const EmptyState(
+              title: 'No saved hubs yet',
+              message:
+                  'Tap the heart icon on any approved listing to save it here.',
+              icon: Icons.favorite_outline_rounded,
+            ),
+          for (final r in records(value)) ListingTile(listing: r),
+        ],
+      ),
+    );
+    return embedded
+        ? body
+        : Scaffold(
+            appBar: AppBar(title: const Text('Saved listings')),
+            body: body,
+          );
   }
 }
 
-class ListingPage extends StatelessWidget {
+/// Consumer PDF Page 5 — Resource Selection (Listing Detail):
+/// - Dark emerald hero banner with back button, favourite button, &
+///   "Verified Provider · <Name> ★ 4.8 (N)" tappable pill
+/// - Rounded white/surface content sheet:
+///   - Title + "Open 24 hrs" green badge + Address · ~km
+///   - "Choose a charger (Time-based PKR)" selectable cards
+///   - "Parking" selectable card
+///   - "Access:" instructions pill
+/// - Sticky bottom bar: "Selected · Rs XXX/hr" + bold selection + green "Continue"
+class ListingPage extends StatefulWidget {
   final String id;
   const ListingPage({super.key, required this.id});
+
   @override
-  Widget build(BuildContext context) => Scaffold(appBar: AppBar(title: const Text('Listing details')),
-    body: QueryView(action: 'listing', data: {'id': id}, builder: (context, value) {
-      final l = object(value), c = AppScope.of(context), t = Theme.of(context);
-      final canBook = l['available'] == true && !c.restricted && '${l['owner_id']}' != c.userId;
-      return Column(children: [Expanded(child: PageBody(padding: const EdgeInsets.all(24), children: [
-        ListingPhoto(listing: l, height: 230),
-        Row(children: [Expanded(child: Align(alignment: Alignment.centerLeft, child: ServiceBadge('${l['service_type']}'))),
-          IconButton(tooltip: l['saved'] == true ? 'Remove from saved' : 'Save listing', icon: PncIcon('heart', color: l['saved'] == true ? t.colorScheme.primary : null),
-            onPressed: () => runCommand(context, 'favourite', {'id': id, 'saved': l['saved'] != true})),
-        ]),
-        Text('${l['title']}', style: t.textTheme.headlineMedium),
-        Text(ratingText(l['rating'], l['review_count']), style: t.textTheme.bodySmall),
-        if (l['distance_km'] != null) Text('${number(l['distance_km']).toStringAsFixed(1)} km · straight-line distance', style: t.textTheme.bodySmall),
-        Row(crossAxisAlignment: CrossAxisAlignment.start, children: [PncIcon('pin', size: 18, color: t.colorScheme.primary), const SizedBox(width: 8), Expanded(child: Text('${l['address'] ?? 'Address unavailable'}'))]),
-        ListTile(contentPadding: EdgeInsets.zero, leading: CircleAvatar(child: Text('${l['provider_name'] ?? 'P'}'.substring(0,1))),
-          title: Text('${l['provider_name'] ?? 'Provider'}'), subtitle: l['available'] == true ? const Text('Verified provider') : null,
-          trailing: const PncIcon('next', size: 18), onTap: () => openPage<void>(context, PublicProviderPage(id: '${l['owner_id']}'))),
-        for (final resource in records(l['resources'])) Card(child: Padding(padding: const EdgeInsets.all(16), child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          PncIcon(resource['kind'] == 'charging' ? 'bolt' : 'park', color: t.colorScheme.primary), const SizedBox(width: 12),
-          Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(resource['kind'] == 'charging' ? '${resource['connector']} · ${resource['power_kw'] ?? '—'} kW' : '${resource['label'] ?? 'Parking space'}', style: t.textTheme.titleSmall),
-            const SizedBox(height: 5), Text('Capacity: ${resource['capacity']} · ${(l['vehicle_types'] as List? ?? []).map(label).join(', ')}', style: t.textTheme.bodySmall),
-            for (final opening in records(resource['opening'])) Padding(padding: const EdgeInsets.only(top: 5), child: Text('${weekdays[whole(opening['weekday'])]} · ${minuteText(opening['start_minute'])}–${minuteText(opening['end_minute'])}', style: t.textTheme.bodySmall)),
-          ])),
-        ]))),
-        Text(listingRate(l), style: t.textTheme.titleLarge?.copyWith(color: t.colorScheme.primary, fontWeight: FontWeight.w700)),
-        if ('${l['description'] ?? ''}'.isNotEmpty) Text('${l['description']}'),
-        if ('${l['access_summary'] ?? ''}'.isNotEmpty) Text('${l['access_summary']}'),
-        if (records(l['photos']).isNotEmpty) Wrap(spacing: 12, runSpacing: 12, children: [
-          for (final file in records(l['photos'])) OutlinedButton.icon(onPressed: () => openPage<void>(context, FilePage(file: file)), icon: const PncIcon('camera', size: 20), label: const Text('Open photo')),
-        ]),
-        if ('${l['owner_id']}' != c.userId) TaskButton(label: 'Message provider', outlined: true, task: (_) async {
-          final thread = object(await c.api.command('conversation', {'listing_id': id}));
-          if (context.mounted) await openPage<void>(context, ChatPage(id: '${thread['id']}'));
-        }),
-        if (l['available'] != true) const Info('This listing is currently unavailable for new bookings.', warning: true),
-        if (c.restricted) const Info('Resolve your booking restriction in Profile before requesting a booking.', warning: true),
-        if (records(l['reviews']).isNotEmpty) Text('Provider reviews', style: t.textTheme.titleLarge),
-        for (final review in records(l['reviews'])) Card(child: Padding(padding: const EdgeInsets.all(16), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text('★ ${review['rating']} · ${review['consumer_name'] ?? 'Consumer'}', style: t.textTheme.titleSmall), const SizedBox(height: 8), Text('${review['body']}'), reportButton(context, 'review', '${review['id']}'),
-        ]))),
-        reportButton(context, 'listing', id),
-      ])), ConsumerFooter(child: TaskButton(label: 'Choose date & time', enabled: canBook, task: (_) async {await openPage<void>(context, QuotePage(listing: l));})),
-      ]);
-    }));
+  State<ListingPage> createState() => _ListingPageState();
 }
 
+class _ListingPageState extends State<ListingPage> {
+  String? _selectedChargerId;
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      body: QueryView(
+        action: 'listing',
+        data: {'id': widget.id},
+        builder: (context, value) {
+          final l = object(value);
+          final c = AppScope.of(context);
+          final t = Theme.of(context);
+          final colors = t.colorScheme;
+          final accent = PncAccentTheme.of(context);
+          final dark = t.brightness == Brightness.dark;
+          final canBook = l['available'] == true &&
+              !c.restricted &&
+              '${l['owner_id']}' != c.userId;
+
+          final resList = records(l['resources']);
+          final chargers =
+              resList.where((r) => r['kind'] == 'charging').toList();
+          final parkings =
+              resList.where((r) => r['kind'] == 'parking').toList();
+          if (_selectedChargerId == null && chargers.isNotEmpty) {
+            _selectedChargerId = '${chargers.first['id']}';
+          }
+          final selectedCharger = chargers.isEmpty
+              ? null
+              : chargers.firstWhere(
+                  (r) => '${r['id']}' == _selectedChargerId,
+                  orElse: () => chargers.first,
+                );
+
+          final rateMinor = whole(l['rate_minor']);
+          final unitMin = whole(l['unit_minutes'] ?? 60);
+          final unitSuffix = unitMin == 60 ? 'per hour' : 'per $unitMin min';
+          final hasBoth = chargers.isNotEmpty && parkings.isNotEmpty;
+          final chargerShareMinor =
+              hasBoth ? (rateMinor * 0.78).round() : rateMinor;
+          final parkingShareMinor =
+              hasBoth ? rateMinor - chargerShareMinor : rateMinor;
+
+          final selectionSummary = hasBoth
+              ? '${selectedCharger?['connector'] ?? 'EV'} + Parking'
+              : chargers.isNotEmpty
+                  ? '${selectedCharger?['connector'] ?? 'EV Charger'}'
+                  : 'Covered Parking';
+
+          return Column(
+            children: [
+              Expanded(
+                child: CustomScrollView(
+                  slivers: [
+                    SliverToBoxAdapter(
+                      child: Container(
+                        decoration: const BoxDecoration(
+                          gradient: LinearGradient(
+                            begin: Alignment.topLeft,
+                            end: Alignment.bottomRight,
+                            colors: [Color(0xFF0A2417), Color(0xFF06160E)],
+                          ),
+                        ),
+                        child: SafeArea(
+                          bottom: false,
+                          child: Padding(
+                            padding: const EdgeInsets.fromLTRB(16, 10, 16, 20),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  children: [
+                                    const PncBackButton(darkOverlay: true),
+                                    const Spacer(),
+                                    Material(
+                                      color: Colors.white.withValues(alpha: 0.12),
+                                      shape: const CircleBorder(),
+                                      child: IconButton(
+                                        tooltip: l['saved'] == true
+                                            ? 'Remove from saved'
+                                            : 'Save listing',
+                                        icon: Icon(
+                                          l['saved'] == true
+                                              ? Icons.favorite_rounded
+                                              : Icons.favorite_border_rounded,
+                                          color: l['saved'] == true
+                                              ? PncPalette.emeraldBright
+                                              : Colors.white,
+                                          size: 20,
+                                        ),
+                                        onPressed: () => runCommand(
+                                          context,
+                                          'favourite',
+                                          {
+                                            'id': widget.id,
+                                            'saved': l['saved'] != true,
+                                          },
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 18),
+                                // Provider verification pill (tappable -> Public Profile)
+                                InkWell(
+                                  borderRadius: BorderRadius.circular(99),
+                                  onTap: () => openPage<void>(
+                                    context,
+                                    PublicProviderPage(id: '${l['owner_id']}'),
+                                  ),
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 13,
+                                      vertical: 7,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: PncPalette.emeraldSoftDark
+                                          .withValues(alpha: 0.92),
+                                      borderRadius: BorderRadius.circular(99),
+                                      border: Border.all(
+                                        color: PncPalette.emeraldBorderDark,
+                                      ),
+                                    ),
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        const Icon(
+                                          Icons.verified_rounded,
+                                          size: 15,
+                                          color: PncPalette.emeraldBright,
+                                        ),
+                                        const SizedBox(width: 6),
+                                        Flexible(
+                                          child: Text(
+                                            'Verified Provider · ${shortDisplayName('${l['provider_name'] ?? 'Provider'}')} · ${ratingText(l['rating'], l['review_count'])}',
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: const TextStyle(
+                                              color: PncPalette.darkTealOnTint,
+                                              fontSize: 12,
+                                              fontWeight: FontWeight.w700,
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                    SliverToBoxAdapter(
+                      child: Container(
+                        decoration: BoxDecoration(
+                          color: t.scaffoldBackgroundColor,
+                          borderRadius: const BorderRadius.vertical(
+                            top: Radius.circular(24),
+                          ),
+                        ),
+                        padding: const EdgeInsets.fromLTRB(18, 20, 18, 24),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    '${l['title'] ?? 'Approved Hub'}',
+                                    style: t.textTheme.headlineSmall?.copyWith(
+                                      fontWeight: FontWeight.w800,
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                const PncBadgePill('Open 24 hrs'),
+                              ],
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              [
+                                '${l['address'] ?? 'Lahore'}',
+                                if (l['distance_km'] != null)
+                                  '~${number(l['distance_km']).toStringAsFixed(1)} km',
+                              ].join(' · '),
+                              style: t.textTheme.bodySmall,
+                            ),
+                            const SizedBox(height: 18),
+                            if (chargers.isNotEmpty) ...[
+                              Wrap(
+                                spacing: 6,
+                                runSpacing: 2,
+                                crossAxisAlignment: WrapCrossAlignment.center,
+                                children: [
+                                  Text(
+                                    'Choose a charger',
+                                    style: t.textTheme.titleMedium?.copyWith(
+                                      fontWeight: FontWeight.w800,
+                                    ),
+                                  ),
+                                  Text(
+                                    '(Time-based PKR)',
+                                    style: t.textTheme.bodySmall,
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 10),
+                              for (final ch in chargers) ...[
+                                _SelectableResourceRow(
+                                  selected: '${ch['id']}' == _selectedChargerId,
+                                  isParking: false,
+                                  title:
+                                      '${ch['connector'] ?? 'EV'} · ${ch['power_kw'] ?? 22} kW',
+                                  subtitle:
+                                      '${ch['capacity'] ?? 1} scheduled slots open',
+                                  price: pkrShort(chargerShareMinor),
+                                  unit: unitSuffix,
+                                  onTap: () => setState(
+                                    () => _selectedChargerId = '${ch['id']}',
+                                  ),
+                                ),
+                                const SizedBox(height: 10),
+                              ],
+                            ],
+                            if (parkings.isNotEmpty ||
+                                l['service_type'] != 'charging') ...[
+                              const SizedBox(height: 6),
+                              Text(
+                                'Parking',
+                                style: t.textTheme.titleMedium?.copyWith(
+                                  fontWeight: FontWeight.w800,
+                                ),
+                              ),
+                              const SizedBox(height: 10),
+                              for (final pk in (parkings.isNotEmpty
+                                  ? parkings
+                                  : [
+                                      {
+                                        'label': 'Covered parking',
+                                        'capacity': 4,
+                                      },
+                                    ])) ...[
+                                _SelectableResourceRow(
+                                  selected: true,
+                                  isParking: true,
+                                  title: '${pk['label'] ?? 'Covered parking'}',
+                                  subtitle:
+                                      '${pk['capacity'] ?? 2} spots open · next to entrance',
+                                  price: pkrShort(parkingShareMinor),
+                                  unit: unitSuffix,
+                                  onTap: () {},
+                                ),
+                                const SizedBox(height: 10),
+                              ],
+                            ],
+                            if ('${l['access_summary'] ?? l['description'] ?? ''}'
+                                .isNotEmpty)
+                              Container(
+                                padding: const EdgeInsets.all(13),
+                                decoration: BoxDecoration(
+                                  color: accent.groupedSurface,
+                                  borderRadius: BorderRadius.circular(12),
+                                ),
+                                child: RichText(
+                                  text: TextSpan(
+                                    style: t.textTheme.bodySmall?.copyWith(
+                                      color: colors.onSurface,
+                                    ),
+                                    children: [
+                                      const TextSpan(
+                                        text: 'Access: ',
+                                        style: TextStyle(
+                                          fontWeight: FontWeight.w700,
+                                        ),
+                                      ),
+                                      TextSpan(
+                                        text:
+                                            '${l['access_summary'] ?? l['description']}',
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            if (records(l['photos']).isNotEmpty) ...[
+                              const SizedBox(height: 14),
+                              Wrap(
+                                spacing: 10,
+                                runSpacing: 10,
+                                children: [
+                                  for (final file in records(l['photos']))
+                                    OutlinedButton.icon(
+                                      onPressed: () => openPage<void>(
+                                        context,
+                                        FilePage(file: file),
+                                      ),
+                                      icon: const Icon(
+                                        Icons.photo_camera_outlined,
+                                        size: 18,
+                                      ),
+                                      label: const Text('Site photo'),
+                                    ),
+                                ],
+                              ),
+                            ],
+                            if (l['available'] != true) ...[
+                              const SizedBox(height: 12),
+                              const Info(
+                                'This listing is currently unavailable for new bookings.',
+                                warning: true,
+                              ),
+                            ],
+                            if (c.restricted) ...[
+                              const SizedBox(height: 12),
+                              const Info(
+                                'Resolve your cancellation restriction in Profile before requesting a booking.',
+                                warning: true,
+                              ),
+                            ],
+                            if (records(l['reviews']).isNotEmpty) ...[
+                              const SizedBox(height: 18),
+                              Text(
+                                'Recent reviews',
+                                style: t.textTheme.titleMedium?.copyWith(
+                                  fontWeight: FontWeight.w800,
+                                ),
+                              ),
+                              const SizedBox(height: 8),
+                              for (final review in records(l['reviews']))
+                                Card(
+                                  margin: const EdgeInsets.only(bottom: 10),
+                                  child: Padding(
+                                    padding: const EdgeInsets.all(14),
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Row(
+                                          children: [
+                                            Expanded(
+                                              child: Text(
+                                                '${review['consumer_name'] ?? 'Consumer'}',
+                                                style: t.textTheme.titleSmall,
+                                              ),
+                                            ),
+                                            Text(
+                                              '★ ${review['rating']}',
+                                              style: t.textTheme.labelMedium
+                                                  ?.copyWith(
+                                                color: const Color(0xFFEAB308),
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                        const SizedBox(height: 6),
+                                        Text(
+                                          '${review['body']}',
+                                          style: t.textTheme.bodySmall
+                                              ?.copyWith(
+                                            color: colors.onSurface,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                            ],
+                            const SizedBox(height: 10),
+                            Wrap(
+                              spacing: 10,
+                              runSpacing: 10,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              children: [
+                                if ('${l['owner_id']}' != c.userId)
+                                  OutlinedButton.icon(
+                                    onPressed: () async {
+                                      final thread = object(
+                                        await c.api.command('conversation', {
+                                          'listing_id': widget.id,
+                                        }),
+                                      );
+                                      if (context.mounted) {
+                                        await openPage<void>(
+                                          context,
+                                          ChatPage(
+                                            id: '${thread['id']}',
+                                            peerName:
+                                                '${l['provider_name'] ?? 'Provider'}',
+                                          ),
+                                        );
+                                      }
+                                    },
+                                    icon: const Icon(
+                                      Icons.chat_bubble_outline_rounded,
+                                      size: 18,
+                                    ),
+                                    label: const Text('Ask provider'),
+                                  ),
+                                reportButton(context, 'listing', widget.id),
+                              ],
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              // Sticky Bottom Selection Summary Bar (Consumer PDF Page 5)
+              Container(
+                decoration: BoxDecoration(
+                  color: colors.surface,
+                  border: Border(
+                    top: BorderSide(color: accent.hairline, width: 0.9),
+                  ),
+                ),
+                child: SafeArea(
+                  top: false,
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(18, 12, 18, 12),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                'Selected · ${listingRate(l)}',
+                                style: t.textTheme.bodySmall,
+                              ),
+                              Text(
+                                selectionSummary,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: t.textTheme.titleMedium?.copyWith(
+                                  fontWeight: FontWeight.w800,
+                                  color: dark
+                                      ? PncPalette.darkInk
+                                      : colors.onSurface,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: 14),
+                        SizedBox(
+                          width: 152,
+                          child: FilledButton(
+                            key: const ValueKey('listing-continue-btn'),
+                            onPressed: canBook
+                                ? () => openPage<void>(
+                                      context,
+                                      QuotePage(
+                                        listing: l,
+                                        selectionLabel: selectionSummary,
+                                      ),
+                                    )
+                                : null,
+                            child: const Text('Continue'),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+}
+
+class _SelectableResourceRow extends StatelessWidget {
+  final bool selected;
+  final bool isParking;
+  final String title;
+  final String subtitle;
+  final String price;
+  final String unit;
+  final VoidCallback onTap;
+
+  const _SelectableResourceRow({
+    required this.selected,
+    required this.isParking,
+    required this.title,
+    required this.subtitle,
+    required this.price,
+    required this.unit,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Theme.of(context);
+    final colors = t.colorScheme;
+    final accent = PncAccentTheme.of(context);
+    final dark = t.brightness == Brightness.dark;
+    final borderColor = selected
+        ? (isParking ? PncPalette.parkingBlue : PncPalette.emerald)
+        : accent.hairline;
+    final bgColor = selected
+        ? (isParking
+            ? (dark ? PncPalette.parkingSoftDark : const Color(0xFFF3F7FF))
+            : (dark ? PncPalette.emeraldSoftDark : const Color(0xFFF2FCF6)))
+        : colors.surface;
+    final iconBg = selected
+        ? (isParking ? PncPalette.parkingBlue : PncPalette.emerald)
+        : accent.groupedSurface;
+    final iconFg = selected
+        ? (isParking ? Colors.white : PncPalette.emeraldOnBright)
+        : colors.onSurfaceVariant;
+
+    return Material(
+      color: bgColor,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: BorderSide(color: borderColor, width: selected ? 1.5 : 1),
+      ),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(16),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.all(14),
+          child: Row(
+            children: [
+              Container(
+                width: 42,
+                height: 42,
+                decoration: BoxDecoration(
+                  color: iconBg,
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                alignment: Alignment.center,
+                child: isParking
+                    ? Text(
+                        'P',
+                        style: TextStyle(
+                          color: iconFg,
+                          fontSize: 19,
+                          fontWeight: FontWeight.w900,
+                        ),
+                      )
+                    : Icon(Icons.bolt_rounded, color: iconFg, size: 22),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      style: t.textTheme.titleSmall?.copyWith(
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      subtitle,
+                      style: t.textTheme.bodySmall?.copyWith(
+                        color: selected
+                            ? (isParking
+                                ? (dark
+                                    ? PncPalette.parkingBlueLight
+                                    : PncPalette.parkingInkLight)
+                                : (dark
+                                    ? PncPalette.emeraldBright
+                                    : PncPalette.emeraldDeep))
+                            : colors.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  Text(
+                    price,
+                    style: t.textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                  Text(unit, style: t.textTheme.labelSmall),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Provider PDF Page 10 — Public Provider Profile (Visible to consumers FR-04):
+/// - Verified pill, initials card, star rating & count
+/// - Green privacy notice: Phone, email, CNIC & NOC documents hidden
+/// - Recent reviews with Admin moderation & Report button (FR-47)
 class PublicProviderPage extends StatelessWidget {
   final String id;
-  const PublicProviderPage({super.key, required this.id});
+  final bool embedded;
+  const PublicProviderPage({
+    super.key,
+    required this.id,
+    this.embedded = false,
+  });
+
   @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Verified provider')),
-    body: QueryView(
+  Widget build(BuildContext context) {
+    final t = Theme.of(context);
+    final colors = t.colorScheme;
+    final dark = t.brightness == Brightness.dark;
+    final body = QueryView(
       action: 'provider_public',
       data: {'id': id},
       builder: (context, v) {
         final p = object(v);
-        return PageBody(
+        final displayName = '${p['display_name'] ?? 'Verified Provider'}';
+        final city = '${p['city'] ?? 'Lahore'}';
+        final listings = records(p['listings']);
+        final reviews = records(p['reviews']);
+
+        return ListView(
+          padding: const EdgeInsets.fromLTRB(18, 12, 18, 28),
           children: [
-            Text(
-              '${p['display_name']}',
-              style: Theme.of(context).textTheme.headlineMedium,
+            Row(
+              children: [
+                if (!embedded) ...[
+                  const PncBackButton(),
+                  const SizedBox(width: 12),
+                ],
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Public profile',
+                        style: t.textTheme.titleLarge?.copyWith(
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                      Text(
+                        'Visible to consumers (FR-04)',
+                        style: t.textTheme.bodySmall,
+                      ),
+                    ],
+                  ),
+                ),
+                const PncBadgePill('Verified'),
+              ],
             ),
-            Text(
-              '${p['city']} · ${ratingText(p['rating'], p['review_count'])}',
+            const SizedBox(height: 16),
+            // Identity card
+            Card(
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Row(
+                  children: [
+                    Container(
+                      width: 58,
+                      height: 58,
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF0A2417),
+                        borderRadius: BorderRadius.circular(16),
+                      ),
+                      alignment: Alignment.center,
+                      child: Text(
+                        userInitials(displayName),
+                        style: const TextStyle(
+                          color: PncPalette.emeraldBright,
+                          fontSize: 20,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 14),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            shortDisplayName(displayName),
+                            style: t.textTheme.titleLarge?.copyWith(
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            '$city · Member since 2026',
+                            style: t.textTheme.bodySmall,
+                          ),
+                          const SizedBox(height: 6),
+                          Row(
+                            children: [
+                              const Icon(
+                                Icons.star_rounded,
+                                size: 17,
+                                color: Color(0xFFEAB308),
+                              ),
+                              const SizedBox(width: 4),
+                              Text(
+                                ratingText(p['rating'], p['review_count']),
+                                style: t.textTheme.titleSmall?.copyWith(
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
             ),
-            for (final l in records(p['listings'])) ListingTile(listing: l),
+            const SizedBox(height: 12),
+            // Privacy banner (FR-04)
+            Container(
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: dark
+                    ? PncPalette.emeraldSoftDark
+                    : PncPalette.emeraldSoftLight,
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(
+                  color: dark
+                      ? PncPalette.emeraldBorderDark
+                      : PncPalette.emeraldBorderLight,
+                ),
+              ),
+              child: Text(
+                'Phone number, email, CNIC & NOC documents are hidden from public view.',
+                style: t.textTheme.bodySmall?.copyWith(
+                  color: dark
+                      ? PncPalette.darkTealOnTint
+                      : PncPalette.tealOnTint,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+            const SizedBox(height: 18),
+            Row(
+              children: [
+                Text(
+                  'Recent reviews',
+                  style: t.textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+                const Spacer(),
+                Text('Moderated by Admin', style: t.textTheme.bodySmall),
+              ],
+            ),
+            const SizedBox(height: 10),
+            if (reviews.isEmpty)
+              const EmptyState(
+                title: 'No published reviews yet',
+                message:
+                    'Completed-booking reviews from verified consumers appear here.',
+                icon: Icons.star_outline_rounded,
+              )
+            else
+              for (final rev in reviews) ...[
+                Card(
+                  child: Padding(
+                    padding: const EdgeInsets.all(15),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                shortDisplayName(
+                                  '${rev['consumer_name'] ?? 'Consumer'}',
+                                ),
+                                style: t.textTheme.titleSmall?.copyWith(
+                                  fontWeight: FontWeight.w800,
+                                ),
+                              ),
+                            ),
+                            Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: List.generate(
+                                5,
+                                (idx) => Icon(
+                                  idx < whole(rev['rating'])
+                                      ? Icons.star_rounded
+                                      : Icons.star_outline_rounded,
+                                  size: 16,
+                                  color: const Color(0xFFEAB308),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 8),
+                        Text(
+                          '"${rev['body'] ?? ''}"',
+                          style: t.textTheme.bodyMedium?.copyWith(
+                            color: colors.onSurface,
+                          ),
+                        ),
+                        const SizedBox(height: 10),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                'Booking ${bookingCode(rev['booking_id'])} · ${bookingDate(rev['created_at'])}',
+                                style: t.textTheme.labelSmall,
+                              ),
+                            ),
+                            TextButton(
+                              onPressed: () => openPage<void>(
+                                context,
+                                CommandForm(
+                                  title: 'Report review',
+                                  action: 'report',
+                                  extra: {
+                                    'entity_type': 'review',
+                                    'entity_id': '${rev['id']}',
+                                  },
+                                  fields: const [
+                                    FieldSpec('category', 'Issue category'),
+                                    FieldSpec(
+                                      'explanation',
+                                      'Why should an administrator moderate this review?',
+                                      lines: 4,
+                                    ),
+                                  ],
+                                  button: 'Submit report',
+                                ),
+                              ),
+                              style: TextButton.styleFrom(
+                                padding: EdgeInsets.zero,
+                                minimumSize: const Size(0, 32),
+                              ),
+                              child: Text(
+                                'Report',
+                                style: t.textTheme.labelMedium?.copyWith(
+                                  color: colors.onSurface,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 10),
+              ],
+            const SizedBox(height: 4),
+            Text(
+              'Providers cannot delete reviews directly. Flagged reviews are moderated by an administrator (FR-47).',
+              textAlign: TextAlign.center,
+              style: t.textTheme.bodySmall,
+            ),
+            if (listings.isNotEmpty) ...[
+              const SizedBox(height: 18),
+              Text(
+                'Approved hubs',
+                style: t.textTheme.titleMedium?.copyWith(
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+              const SizedBox(height: 10),
+              for (final l in listings) ...[
+                ListingTile(listing: l),
+                const SizedBox(height: 10),
+              ],
+            ],
           ],
         );
       },
-    ),
-  );
+    );
+
+    if (embedded) return SafeArea(bottom: false, child: body);
+    return Scaffold(body: SafeArea(child: body));
+  }
 }

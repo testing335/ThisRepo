@@ -43,7 +43,7 @@ void main() {
               scale: scale,
             );
             expect(find.byType(PncMap), findsOneWidget);
-            expect(find.textContaining('Google'), findsOneWidget);
+            expect(find.textContaining('MapLibre'), findsOneWidget);
             expect(tester.takeException(), isNull);
             await tester.pumpWidget(const SizedBox());
           }

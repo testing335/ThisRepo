@@ -48,7 +48,11 @@ class BookingFlowState {
   String originDraft = '';
   String destinationDraft = '';
   String? selectedListingId;
-  double searchRadiusKm = 15;
+  double searchRadiusKm = 5;
+  String sortBy = 'distance'; // 'distance' | 'price'
+  String? selectedVehicleId;
+  DateTime? slotStart;
+  int durationMinutes = 60;
 
   bool get hasValidRoute => origin != null && destination != null;
 
@@ -60,7 +64,11 @@ class BookingFlowState {
     originDraft = '';
     destinationDraft = '';
     selectedListingId = null;
-    searchRadiusKm = 15;
+    searchRadiusKm = 5;
+    sortBy = 'distance';
+    selectedVehicleId = null;
+    slotStart = null;
+    durationMinutes = 60;
   }
 }
 

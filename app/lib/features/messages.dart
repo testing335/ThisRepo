@@ -11,6 +11,7 @@ import '../shared/widgets.dart';
 import 'account.dart';
 import 'admin.dart';
 import 'bookings.dart';
+import 'navigation.dart';
 import 'payments.dart';
 import 'provider.dart';
 
@@ -22,14 +23,31 @@ class InboxPage extends StatelessWidget {
     emptyTitle: 'No active booking chats',
     emptyIcon: Icons.chat_bubble_outline_rounded,
     empty:
-        'A private temporary chat opens automatically once a booking is confirmed and closes when the booking ends.',
+        'A private in-app chat opens automatically once a booking is confirmed and protects contact details under FR-50.',
     tile: (context, t) => Card(
       child: ListTile(
-        title: Text('${t['other_name']}'),
-        subtitle: Text(
-          '${object(t['last_message'])['body'] ?? 'Start the conversation'}',
+        leading: CircleAvatar(
+          backgroundColor: PncPalette.emeraldSoftDark,
+          child: Text(
+            userInitials('${t['other_name']}'),
+            style: const TextStyle(
+              color: PncPalette.emeraldBright,
+              fontWeight: FontWeight.w800,
+              fontSize: 13,
+            ),
+          ),
         ),
-        leading: const Icon(Icons.chat_bubble_outline_rounded),
+        title: Text(
+          '${t['other_name']}',
+          style: Theme.of(context).textTheme.titleSmall?.copyWith(
+            fontWeight: FontWeight.w800,
+          ),
+        ),
+        subtitle: Text(
+          '${object(t['last_message'])['body'] ?? 'Tap to open booking chat'}',
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        ),
         trailing: const Icon(Icons.chevron_right_rounded, size: 18),
         onTap: () => openPage<void>(
           context,
@@ -44,6 +62,12 @@ class InboxPage extends StatelessWidget {
   );
 }
 
+/// Consumer PDF Page 7 & Provider PDF Page 7 — Confirmed -> Chat:
+/// - Header: Back button, Peer name + Confirmed green pill, subtitle + #PNC-XXXX, Report flag
+/// - Green booking bar: resource + time + Rs XXX + Directions button (Consumer) or Reserved ✓ (Provider)
+/// - Outgoing bright emerald bubbles with dark ink & Delivered ✓✓
+/// - Amber Privacy guard (FR-50) banner
+/// - Arrival Check-in action bar above rounded composer + square green send button
 class ChatPage extends StatefulWidget {
   final String id;
   final String? bookingId;
@@ -67,6 +91,7 @@ class _ChatPageState extends State<ChatPage> {
   bool _sending = false;
   String? _sendError;
   Future<dynamic>? _messagesFuture;
+  Future<dynamic>? _bookingFuture;
   int _loadedRevision = -1;
 
   @override
@@ -85,6 +110,9 @@ class _ChatPageState extends State<ChatPage> {
       'limit': 50,
       'offset': page * 50,
     });
+    if (widget.bookingId != null && widget.bookingId!.isNotEmpty) {
+      _bookingFuture = c.api.read('booking', {'id': widget.bookingId});
+    }
   }
 
   bool _isClosedError(Object error) {
@@ -143,342 +171,444 @@ class _ChatPageState extends State<ChatPage> {
     final t = Theme.of(context);
     final colors = t.colorScheme;
     final accent = PncAccentTheme.of(context);
+    final dark = t.brightness == Brightness.dark;
 
-    final isDark = t.brightness == Brightness.dark;
     return Scaffold(
-      backgroundColor: isDark ? PncPalette.darkCanvas : Colors.white,
-      appBar: AppBar(
-        backgroundColor: isDark ? PncPalette.darkSurface : Colors.white,
-        centerTitle: false,
-        bottom: PreferredSize(
-          preferredSize: const Size.fromHeight(0.75),
-          child: Container(height: 0.75, color: accent.hairline),
-        ),
-        title: Row(
-          children: [
-            Container(
-              width: 34,
-              height: 34,
-              decoration: BoxDecoration(
-                color: colors.primary,
-                shape: BoxShape.circle,
-              ),
-              child: const Icon(
-                Icons.directions_car_rounded,
-                size: 18,
-                color: Colors.white,
-              ),
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    widget.peerName != null && widget.peerName!.isNotEmpty
-                        ? widget.peerName!
-                        : l10n.bookingChatTitle,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: t.textTheme.titleSmall?.copyWith(
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                  if (widget.bookingId != null)
-                    Text(
-                      'Booking #${identifier(widget.bookingId)}',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: t.textTheme.bodySmall?.copyWith(fontSize: 11.5),
-                    ),
-                ],
-              ),
-            ),
-          ],
-        ),
-        actions: [
-          if (widget.bookingId != null)
-            IconButton(
-              tooltip: 'Booking details',
-              onPressed: () => openPage<void>(
-                context,
-                BookingPage(id: widget.bookingId!),
-              ),
-              icon: const Icon(Icons.receipt_long_outlined, size: 21),
-            ),
-          IconButton(
-            tooltip: 'Refresh messages',
-            onPressed: () => setState(() => _reload(c)),
-            icon: const Icon(Icons.refresh_rounded, size: 21),
-          ),
-        ],
-      ),
-      body: FutureBuilder<dynamic>(
-        future: _messagesFuture,
-        builder: (context, state) {
-          final closed =
-              _closedByServer ||
-              (state.hasError && _isClosedError(state.error!));
-          if (closed) {
-            return PageBody(
-              children: [
-                EmptyState(
-                  title: l10n.chatClosedTitle,
-                  message: l10n.chatClosedBody,
-                  icon: Icons.lock_outline_rounded,
-                  action: Wrap(
-                    spacing: 10,
-                    runSpacing: 10,
-                    alignment: WrapAlignment.center,
-                    children: [
-                      if (widget.bookingId != null)
-                        reportButton(context, 'booking', widget.bookingId!),
-                      OutlinedButton(
-                        onPressed: () => openPage<void>(
-                          context,
-                          Scaffold(
-                            appBar: AppBar(
-                              title: Text(l10n.menuBookingHistory),
-                            ),
-                            body: const BookingsPage(),
-                          ),
-                        ),
-                        child: Text(l10n.menuBookingHistory),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            );
-          }
+      body: SafeArea(
+        child: FutureBuilder<dynamic>(
+          future: _bookingFuture,
+          builder: (context, bookingState) {
+            final booking = object(bookingState.data);
+            final snap = object(booking['snapshot']);
+            final listing = object(snap['listing']);
+            final vehicle = object(snap['vehicle']);
+            final isProvider = booking['provider_id'] == c.userId;
+            final status = '${booking['status'] ?? 'confirmed'}';
+            final peer = widget.peerName?.isNotEmpty == true
+                ? shortDisplayName(widget.peerName)
+                : isProvider
+                    ? shortDisplayName('${booking['consumer_name'] ?? 'Consumer'}')
+                    : shortDisplayName('${booking['provider_name'] ?? 'Provider'}');
 
-          if (state.connectionState == ConnectionState.waiting &&
-              !state.hasData) {
-            return const Center(child: CupertinoActivityIndicator());
-          }
-          if (state.hasError) {
-            return PageBody(
+            return Column(
               children: [
-                Info(friendlyError(state.error!), warning: true),
-                FilledButton.icon(
-                  onPressed: () => setState(() => _reload(c)),
-                  icon: const Icon(Icons.refresh_rounded, size: 18),
-                  label: Text(l10n.retry),
-                ),
-              ],
-            );
-          }
-
-          final messages = records(state.data);
-          return Column(
-            children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 10, 16, 6),
-                child: Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 9,
-                  ),
-                  decoration: BoxDecoration(
-                    color: colors.primaryContainer,
-                    borderRadius: BorderRadius.circular(PncRadius.control),
-                  ),
+                // Top Header (Consumer & Provider PDF Page 7)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
                   child: Row(
                     children: [
-                      Icon(
-                        Icons.lock_clock_outlined,
-                        size: 16,
-                        color: colors.onPrimaryContainer,
-                      ),
-                      const SizedBox(width: 8),
+                      const PncBackButton(),
+                      const SizedBox(width: 12),
                       Expanded(
-                        child: Text(
-                          l10n.tempChatNotice,
-                          style: t.textTheme.bodySmall?.copyWith(
-                            color: colors.onPrimaryContainer,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-              Expanded(
-                child: ListView(
-                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
-                  children: [
-                    if (messages.length == 50 || page > 0)
-                      Padding(
-                        padding: const EdgeInsets.only(bottom: 12),
-                        child: Wrap(
-                          spacing: 8,
-                          alignment: WrapAlignment.center,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            if (messages.length == 50)
-                              OutlinedButton(
-                                onPressed: () => setState(() {
-                                  page++;
-                                  _reload(c);
-                                }),
-                                child: const Text('Earlier messages'),
-                              ),
-                            if (page > 0)
-                              OutlinedButton(
-                                onPressed: () => setState(() {
-                                  page--;
-                                  _reload(c);
-                                }),
-                                child: const Text('Newer messages'),
-                              ),
+                            Row(
+                              children: [
+                                Flexible(
+                                  child: Text(
+                                    peer,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: t.textTheme.titleMedium?.copyWith(
+                                      fontWeight: FontWeight.w800,
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                PncBadgePill(stateText(status)),
+                              ],
+                            ),
+                            Text(
+                              isProvider
+                                  ? '${vehicle['label'] ?? 'Vehicle'} · ${bookingCode(widget.bookingId)}'
+                                  : '${listing['title'] ?? 'Approved Hub'} · Provider · ${bookingCode(widget.bookingId)}',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: t.textTheme.bodySmall,
+                            ),
                           ],
                         ),
                       ),
-                    if (messages.isEmpty)
-                      const EmptyState(
-                        title: 'Start the conversation',
-                        message:
-                            'Coordinate arrival and access here. Contact details and outside payment arrangements are blocked.',
-                        icon: Icons.chat_bubble_outline_rounded,
-                      ),
-                    for (final m in messages) ...[
-                      _MessageBubble(
-                        message: m,
-                        isMine: m['sender_id'] == c.userId,
-                        onReport: m['sender_id'] == c.userId
-                            ? null
-                            : () => openPage<void>(
-                                  context,
-                                  CommandForm(
-                                    title: 'Report an issue',
-                                    action: 'report',
-                                    extra: {
-                                      'entity_type': 'message',
-                                      'entity_id': '${m['id']}',
-                                    },
-                                    fields: const [
-                                      FieldSpec('category', 'Issue category'),
-                                      FieldSpec(
-                                        'explanation',
-                                        'Explain what happened',
-                                        lines: 5,
-                                      ),
-                                    ],
-                                    button: 'Submit report',
-                                    onSaved: (context, result) async {
-                                      await Navigator.of(context)
-                                          .pushReplacement(
-                                        MaterialPageRoute<void>(
-                                          builder: (_) => ReportDetail(
-                                            id: '${result['id']}',
-                                          ),
-                                        ),
-                                      );
-                                    },
-                                  ),
-                                ),
-                      ),
-                      const SizedBox(height: 12),
-                    ],
-                  ],
-                ),
-              ),
-              if (_sendError != null)
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-                  child: Info(_sendError!, warning: true),
-                ),
-              // Bottom pill composer matching Screen 8 of reference design
-              Container(
-                decoration: BoxDecoration(
-                  color: isDark ? PncPalette.darkSurface : Colors.white,
-                  border: Border(
-                    top: BorderSide(color: accent.hairline, width: 0.75),
-                  ),
-                ),
-                child: SafeArea(
-                  top: false,
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.end,
-                      children: [
-                        Padding(
-                          padding: const EdgeInsets.only(bottom: 6),
-                          child: Icon(
-                            Icons.attach_file_rounded,
-                            size: 21,
+                      Material(
+                        color: colors.surface,
+                        shape: CircleBorder(
+                          side: BorderSide(color: accent.hairline),
+                        ),
+                        child: IconButton(
+                          tooltip: 'Report conversation',
+                          icon: Icon(
+                            Icons.flag_outlined,
+                            size: 19,
                             color: colors.onSurfaceVariant,
                           ),
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Container(
-                            decoration: BoxDecoration(
-                              color: isDark
-                                  ? PncPalette.darkFill
-                                  : const Color(0xFFF3F5F4),
-                              borderRadius: BorderRadius.circular(24),
-                            ),
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 16,
-                              vertical: 2,
-                            ),
-                            child: TextField(
-                              key: const ValueKey('chat-message-input'),
-                              controller: input,
-                              maxLines: 4,
-                              minLines: 1,
-                              maxLength: 4000,
-                              textInputAction: TextInputAction.send,
-                              onSubmitted: (_) => _send(c),
-                              decoration: InputDecoration(
-                                filled: false,
-                                counterText: '',
-                                hintText: l10n.messageHint,
-                                contentPadding: const EdgeInsets.symmetric(
-                                  vertical: 10,
+                          onPressed: () => openPage<void>(
+                            context,
+                            CommandForm(
+                              title: 'Report conversation',
+                              action: 'report',
+                              extra: {
+                                'entity_type': 'conversation',
+                                'entity_id': widget.id,
+                              },
+                              fields: const [
+                                FieldSpec('category', 'Issue category'),
+                                FieldSpec(
+                                  'explanation',
+                                  'Describe the chat issue',
+                                  lines: 4,
                                 ),
-                                border: InputBorder.none,
-                                enabledBorder: InputBorder.none,
-                                focusedBorder: InputBorder.none,
-                              ),
+                              ],
+                              button: 'Submit report',
                             ),
                           ),
                         ),
-                        const SizedBox(width: 8),
-                        Material(
-                          color: colors.primary,
-                          shape: const CircleBorder(),
-                          child: InkWell(
-                            key: const ValueKey('chat-send-button'),
-                            customBorder: const CircleBorder(),
-                            onTap: _sending ? null : () => _send(c),
-                            child: SizedBox(
-                              width: 40,
-                              height: 40,
-                              child: Center(
-                                child: _sending
-                                    ? CupertinoActivityIndicator(
-                                        color: colors.onPrimary,
-                                        radius: 8,
-                                      )
-                                    : Icon(
-                                        Icons.send_rounded,
-                                        size: 18,
-                                        color: colors.onPrimary,
-                                      ),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
+                      ),
+                    ],
                   ),
                 ),
-              ),
-            ],
-          );
-        },
+
+                // Green Booking Summary Bar
+                if (booking.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 12,
+                      ),
+                      decoration: BoxDecoration(
+                        color: dark
+                            ? PncPalette.emeraldSoftDark
+                            : PncPalette.emeraldSoftLight,
+                        borderRadius: BorderRadius.circular(16),
+                        border: Border.all(
+                          color: dark
+                              ? PncPalette.emeraldBorderDark
+                              : PncPalette.emeraldBorderLight,
+                        ),
+                      ),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  '${listing['title'] ?? 'Reserved slot'} · ${label(listing['service_type'])}',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: t.textTheme.titleSmall?.copyWith(
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  '${bookingClock(booking['starts_at'])}–${bookingClock(booking['ends_at'])} PKT · ${pkrShort(booking['amount_minor'])} post-service',
+                                  style: t.textTheme.bodySmall,
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          if (!isProvider && widget.bookingId != null)
+                            FilledButton(
+                              onPressed: () => openPage<void>(
+                                context,
+                                DirectionsPage(bookingId: widget.bookingId!),
+                              ),
+                              style: FilledButton.styleFrom(
+                                minimumSize: const Size(0, 38),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 14,
+                                  vertical: 8,
+                                ),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(12),
+                                ),
+                              ),
+                              child: const Text('Directions'),
+                            )
+                          else
+                            Text(
+                              'Reserved ✓',
+                              style: t.textTheme.labelMedium?.copyWith(
+                                color: dark
+                                    ? PncPalette.emeraldBright
+                                    : PncPalette.emeraldDeep,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ),
+
+                // Messages List
+                Expanded(
+                  child: FutureBuilder<dynamic>(
+                    future: _messagesFuture,
+                    builder: (context, state) {
+                      final closed = _closedByServer ||
+                          (state.hasError && _isClosedError(state.error!));
+                      if (closed) {
+                        return PageBody(
+                          children: [
+                            EmptyState(
+                              title: l10n.chatClosedTitle,
+                              message: l10n.chatClosedBody,
+                              icon: Icons.lock_outline_rounded,
+                            ),
+                          ],
+                        );
+                      }
+                      if (state.connectionState == ConnectionState.waiting &&
+                          !state.hasData) {
+                        return const Center(child: CupertinoActivityIndicator());
+                      }
+                      if (state.hasError) {
+                        return PageBody(
+                          children: [
+                            Info(friendlyError(state.error!), warning: true),
+                            FilledButton.icon(
+                              onPressed: () => setState(() => _reload(c)),
+                              icon: const Icon(Icons.refresh_rounded, size: 18),
+                              label: Text(l10n.retry),
+                            ),
+                          ],
+                        );
+                      }
+
+                      final messages = records(state.data);
+                      return ListView(
+                        padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+                        children: [
+                          if (booking.isNotEmpty)
+                            Center(
+                              child: Container(
+                                margin: const EdgeInsets.only(bottom: 14),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 12,
+                                  vertical: 5,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: accent.groupedSurface,
+                                  borderRadius: BorderRadius.circular(99),
+                                ),
+                                child: Text(
+                                  isProvider
+                                      ? 'You approved ${bookingCode(widget.bookingId)}'
+                                      : 'Booking ${bookingCode(widget.bookingId)} accepted by provider',
+                                  style: t.textTheme.labelSmall,
+                                ),
+                              ),
+                            ),
+                          if (messages.isEmpty)
+                            const EmptyState(
+                              title: 'Start coordinating arrival',
+                              message:
+                                  'Share gate instructions or arrival ETA. Contact details and off-platform payments are automatically blocked.',
+                              icon: Icons.chat_bubble_outline_rounded,
+                            ),
+                          for (final m in messages) ...[
+                            _MessageBubble(
+                              message: m,
+                              isMine: m['sender_id'] == c.userId,
+                              peerName: peer,
+                            ),
+                            const SizedBox(height: 12),
+                          ],
+                          // Privacy guard (FR-50) amber banner
+                          Container(
+                            margin: const EdgeInsets.only(top: 6),
+                            padding: const EdgeInsets.all(13),
+                            decoration: BoxDecoration(
+                              color: dark
+                                  ? PncPalette.darkAmberSoft
+                                  : PncPalette.amberSoft,
+                              borderRadius: BorderRadius.circular(14),
+                              border: Border.all(
+                                color: dark
+                                    ? PncPalette.darkAmberBorder
+                                    : PncPalette.amberInk.withValues(alpha: 0.3),
+                              ),
+                            ),
+                            child: Text.rich(
+                              TextSpan(
+                                style: t.textTheme.bodySmall?.copyWith(
+                                  color: dark
+                                      ? PncPalette.darkAmberInk
+                                      : PncPalette.amberInk,
+                                  height: 1.4,
+                                ),
+                                children: [
+                                  const TextSpan(
+                                    text: 'Privacy guard (FR-50): ',
+                                    style:
+                                        TextStyle(fontWeight: FontWeight.w800),
+                                  ),
+                                  TextSpan(
+                                    text: isProvider
+                                        ? 'Direct contact sharing and off-platform payment requests are blocked in chat.'
+                                        : 'Phone numbers, emails, social handles, and off-platform payment links are automatically blocked in chat.',
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ],
+                      );
+                    },
+                  ),
+                ),
+
+                if (_sendError != null)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                    child: Info(_sendError!, warning: true),
+                  ),
+
+                // Arrival / Check-in quick action bar (Consumer & Provider Page 7)
+                if (widget.bookingId != null &&
+                    ((!isProvider && status == 'confirmed') ||
+                        (isProvider &&
+                            (status == 'confirmed' || status == 'checked_in'))))
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 11,
+                      ),
+                      decoration: BoxDecoration(
+                        color: dark
+                            ? PncPalette.emeraldSoftDark
+                            : PncPalette.emeraldSoftLight,
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(
+                          color: dark
+                              ? PncPalette.emeraldBorderDark
+                              : PncPalette.emeraldBorderLight,
+                        ),
+                      ),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              isProvider
+                                  ? 'Consumer arrived at hub?'
+                                  : 'Arrived at ${listing['title'] ?? 'hub'}?',
+                              style: t.textTheme.bodySmall?.copyWith(
+                                fontWeight: FontWeight.w700,
+                                color: colors.onSurface,
+                              ),
+                            ),
+                          ),
+                          GestureDetector(
+                            onTap: () async {
+                              try {
+                                final cmd = isProvider
+                                    ? (status == 'checked_in'
+                                        ? 'start_service'
+                                        : 'check_in')
+                                    : 'check_in';
+                                await c.api.command(cmd, {
+                                  'id': widget.bookingId,
+                                });
+                                await c.refresh();
+                                if (context.mounted) {
+                                  await openPage<void>(
+                                    context,
+                                    BookingPage(id: widget.bookingId!),
+                                  );
+                                }
+                              } catch (e) {
+                                c.tell(friendlyError(e));
+                              }
+                            },
+                            child: Text(
+                              isProvider
+                                  ? 'Confirm check-in →'
+                                  : 'Check in & start →',
+                              style: t.textTheme.labelMedium?.copyWith(
+                                color: dark
+                                    ? PncPalette.emeraldBright
+                                    : PncPalette.emeraldDeep,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+
+                // Bottom Composer
+                Container(
+                  padding: const EdgeInsets.fromLTRB(14, 8, 14, 10),
+                  decoration: BoxDecoration(
+                    color: colors.surface,
+                    border: Border(
+                      top: BorderSide(color: accent.hairline, width: 0.8),
+                    ),
+                  ),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          key: const ValueKey('chat-message-input'),
+                          controller: input,
+                          maxLines: 4,
+                          minLines: 1,
+                          maxLength: 4000,
+                          textInputAction: TextInputAction.send,
+                          onSubmitted: (_) => _send(c),
+                          decoration: InputDecoration(
+                            counterText: '',
+                            hintText: isProvider
+                                ? 'Message consumer...'
+                                : 'Message provider...',
+                            contentPadding: const EdgeInsets.symmetric(
+                              horizontal: 14,
+                              vertical: 11,
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Material(
+                        color: PncPalette.emerald,
+                        borderRadius: BorderRadius.circular(14),
+                        child: InkWell(
+                          key: const ValueKey('chat-send-button'),
+                          borderRadius: BorderRadius.circular(14),
+                          onTap: _sending ? null : () => _send(c),
+                          child: SizedBox(
+                            width: 46,
+                            height: 46,
+                            child: Center(
+                              child: _sending
+                                  ? const CupertinoActivityIndicator(
+                                      color: PncPalette.emeraldOnBright,
+                                      radius: 8,
+                                    )
+                                  : const Icon(
+                                      Icons.send_rounded,
+                                      size: 20,
+                                      color: PncPalette.emeraldOnBright,
+                                    ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            );
+          },
+        ),
       ),
     );
   }
@@ -487,137 +617,74 @@ class _ChatPageState extends State<ChatPage> {
 class _MessageBubble extends StatelessWidget {
   final Json message;
   final bool isMine;
-  final VoidCallback? onReport;
+  final String peerName;
 
   const _MessageBubble({
     required this.message,
     required this.isMine,
-    this.onReport,
+    required this.peerName,
   });
 
   @override
   Widget build(BuildContext context) {
     final t = Theme.of(context);
     final colors = t.colorScheme;
-    final isDark = t.brightness == Brightness.dark;
-    final incomingBg = isDark
-        ? PncPalette.darkFill
-        : const Color(0xFFECEFEE);
-    final outgoingBg = isDark ? PncPalette.darkDeepTeal : colors.primary;
-    final outgoingFg = isDark ? PncPalette.darkInk : colors.onPrimary;
-    final bubbleRadius = BorderRadius.only(
-      topLeft: const Radius.circular(18),
-      topRight: const Radius.circular(18),
-      bottomLeft: Radius.circular(isMine ? 18 : 6),
-      bottomRight: Radius.circular(isMine ? 6 : 18),
-    );
+    final dark = t.brightness == Brightness.dark;
+    final incomingBg =
+        dark ? PncPalette.darkSurfaceElevated : colors.surface;
+    final outgoingBg = PncPalette.emerald;
+    final outgoingFg = PncPalette.emeraldOnBright;
 
-    return Column(
-      crossAxisAlignment:
-          isMine ? CrossAxisAlignment.end : CrossAxisAlignment.start,
-      children: [
-        Row(
-          mainAxisAlignment:
-              isMine ? MainAxisAlignment.end : MainAxisAlignment.start,
-          crossAxisAlignment: CrossAxisAlignment.end,
-          children: [
-            if (!isMine) ...[
-              Container(
-                width: 28,
-                height: 28,
-                margin: const EdgeInsets.only(right: 8, bottom: 2),
-                decoration: BoxDecoration(
-                  color: colors.primaryContainer,
-                  shape: BoxShape.circle,
+    return Align(
+      alignment: isMine ? Alignment.centerRight : Alignment.centerLeft,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 292),
+        child: Container(
+          padding: const EdgeInsets.fromLTRB(14, 11, 14, 9),
+          decoration: BoxDecoration(
+            color: isMine ? outgoingBg : incomingBg,
+            borderRadius: BorderRadius.only(
+              topLeft: const Radius.circular(16),
+              topRight: const Radius.circular(16),
+              bottomLeft: Radius.circular(isMine ? 16 : 4),
+              bottomRight: Radius.circular(isMine ? 4 : 16),
+            ),
+            border: isMine
+                ? null
+                : Border.all(color: PncAccentTheme.of(context).hairline),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              SelectableText(
+                '${message['body']}',
+                style: t.textTheme.bodyMedium?.copyWith(
+                  color: isMine ? outgoingFg : colors.onSurface,
+                  fontWeight: isMine ? FontWeight.w500 : FontWeight.w400,
+                  height: 1.4,
                 ),
-                child: Icon(
-                  Icons.person_rounded,
-                  size: 16,
-                  color: colors.primary,
+              ),
+              const SizedBox(height: 6),
+              Align(
+                alignment:
+                    isMine ? Alignment.centerRight : Alignment.centerLeft,
+                child: Text(
+                  isMine
+                      ? '${bookingClock(message['created_at'])} · Delivered ✓✓'
+                      : '$peerName · ${bookingClock(message['created_at'])}',
+                  style: TextStyle(
+                    fontSize: 10.5,
+                    fontWeight: FontWeight.w600,
+                    color: isMine
+                        ? outgoingFg.withValues(alpha: 0.72)
+                        : colors.onSurfaceVariant,
+                  ),
                 ),
               ),
             ],
-            Flexible(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 278),
-                child: Container(
-                  padding: const EdgeInsets.fromLTRB(14, 10, 14, 8),
-                  decoration: BoxDecoration(
-                    color: isMine ? outgoingBg : incomingBg,
-                    borderRadius: bubbleRadius,
-                    border: isDark
-                        ? Border.all(
-                            color: isMine
-                                ? colors.primary.withValues(alpha: 0.35)
-                                : PncPalette.darkHairline,
-                          )
-                        : null,
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      if (!isMine) ...[
-                        Text(
-                          'Provider',
-                          style: t.textTheme.labelSmall?.copyWith(
-                            fontWeight: FontWeight.w700,
-                            color: colors.primary,
-                          ),
-                        ),
-                        const SizedBox(height: 3),
-                      ],
-                      SelectableText(
-                        '${message['body']}',
-                        style: t.textTheme.bodyMedium?.copyWith(
-                          color: isMine ? outgoingFg : colors.onSurface,
-                          height: 1.38,
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      Align(
-                        alignment: Alignment.centerRight,
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Text(
-                              bookingClock(message['created_at']),
-                              style: t.textTheme.labelSmall?.copyWith(
-                                fontSize: 10.5,
-                                color: isMine
-                                    ? outgoingFg.withValues(alpha: 0.72)
-                                    : colors.onSurfaceVariant,
-                              ),
-                            ),
-                            if (isMine) ...[
-                              const SizedBox(width: 4),
-                              Icon(
-                                Icons.done_all_rounded,
-                                size: 13,
-                                color: PncAccentTheme.of(context).lime,
-                              ),
-                            ],
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-            if (onReport != null)
-              IconButton(
-                tooltip: 'Report an issue',
-                onPressed: onReport,
-                visualDensity: VisualDensity.compact,
-                icon: Icon(
-                  Icons.flag_outlined,
-                  size: 16,
-                  color: colors.onSurfaceVariant.withValues(alpha: 0.7),
-                ),
-              ),
-          ],
+          ),
         ),
-      ],
+      ),
     );
   }
 }
@@ -631,16 +698,30 @@ class NotificationsPage extends StatelessWidget {
       action: 'notifications',
       emptyTitle: 'You’re all caught up',
       empty:
-          'Booking updates, review decisions and payment events will appear here.',
+          'Booking updates, verification decisions, reminders, and payment receipts appear here (FR-54).',
       emptyIcon: Icons.notifications_none_rounded,
       tile: (context, n) => Card(
         child: ListTile(
-          leading: Icon(
-            n['read_at'] == null
-                ? Icons.notifications_active_rounded
-                : Icons.notifications_none_rounded,
+          leading: CircleAvatar(
+            backgroundColor: n['read_at'] == null
+                ? PncPalette.emeraldSoftDark
+                : PncAccentTheme.of(context).groupedSurface,
+            child: Icon(
+              n['read_at'] == null
+                  ? Icons.notifications_active_rounded
+                  : Icons.notifications_none_rounded,
+              color: n['read_at'] == null
+                  ? PncPalette.emeraldBright
+                  : Theme.of(context).colorScheme.onSurfaceVariant,
+              size: 19,
+            ),
           ),
-          title: Text('${n['title']}'),
+          title: Text(
+            '${n['title']}',
+            style: Theme.of(context).textTheme.titleSmall?.copyWith(
+              fontWeight: FontWeight.w700,
+            ),
+          ),
           subtitle: Text('${n['body']}\n${dateTimeText(n['created_at'])}'),
           onTap: () async {
             await runCommand(context, 'mark_notification', {'id': n['id']});

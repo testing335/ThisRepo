@@ -1,2 +1,9 @@
 # Flutter/plugin consumer rules are supplied by their Android libraries.
-# There are no broad keep-all or disable-optimisation directives here.
+# Preserve MapLibre Native and JNI bindings in release builds.
+-keep class org.maplibre.android.** { *; }
+-keepclassmembers class org.maplibre.android.** { *; }
+-keep class com.maplibre.native.** { *; }
+-keepclassmembers class com.maplibre.native.** { *; }
+-keepclasseswithmembernames class * {
+    native <methods>;
+}

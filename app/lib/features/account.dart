@@ -1,275 +1,765 @@
 import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../core/domain.dart';
 import '../core/session.dart';
 import '../core/theme.dart';
-import '../shared/widgets.dart';
+import '../shared/consumer.dart';
 import '../shared/forms.dart';
+import '../shared/widgets.dart';
 import 'auth.dart';
+import 'explore.dart';
+import 'messages.dart';
 import 'payments.dart';
 import 'push.dart';
-import 'bookings.dart';
-import 'provider.dart';
 
+/// Profile Screen matching the attached Profile screenshot:
+/// - Bold "Profile" title
+/// - Identity card: gradient initials avatar, Full Name, email, green role pill
+/// - Grouped Card 1: My vehicles, Saved listings, Payments & receipts, Messages, Cancellation meter
+/// - Grouped Card 2: Become a provider / Role switcher, Help & report a problem, Settings
 class AccountPage extends StatelessWidget {
-  const AccountPage({super.key});
+  final VoidCallback? onOpenMenu;
+  const AccountPage({super.key, this.onOpenMenu});
+
   @override
   Widget build(BuildContext context) {
-    final c = AppScope.of(context), p = c.profile, t = Theme.of(context);
+    final c = AppScope.of(context);
+    final p = c.profile;
+    final t = Theme.of(context);
+    final accent = PncAccentTheme.of(context);
     final name = '${p['display_name'] ?? 'Your account'}';
-    return PageBody(
-      children: [
-        Card(
-          child: Padding(
-            padding: const EdgeInsets.all(20),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                CircleAvatar(
-                  radius: 28,
-                  backgroundColor: t.colorScheme.primaryContainer,
-                  foregroundColor: t.colorScheme.onPrimaryContainer,
-                  child: Text(
-                    name.trim().isEmpty
-                        ? 'P'
-                        : name.trim().characters.first.toUpperCase(),
-                    style: t.textTheme.titleLarge,
-                  ),
+    final email = '${c.api.client.auth.currentUser?.email ?? ''}';
+    final strikes = whole(p['consecutive_strikes']);
+    final roleLabel = c.administrator
+        ? 'Admin'
+        : c.provider
+            ? 'Provider'
+            : 'Consumer';
+
+    return SafeArea(
+      bottom: false,
+      child: ListView(
+        padding: const EdgeInsets.fromLTRB(18, 12, 18, 28),
+        children: [
+          Row(
+            children: [
+              Text(
+                'Profile',
+                style: t.textTheme.headlineMedium?.copyWith(
+                  fontWeight: FontWeight.w800,
                 ),
-                const SizedBox(width: 16),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(name, style: t.textTheme.titleLarge),
-                      const SizedBox(height: 4),
-                      Text(
-                        '${c.api.client.auth.currentUser?.email ?? ''}',
-                        style: t.textTheme.bodySmall,
-                      ),
-                      const SizedBox(height: 8),
-                      Text(
-                        '${p['city'] ?? 'Lahore'} · ${c.provider ? 'Verified provider' : 'Consumer'}',
-                        style: t.textTheme.labelLarge?.copyWith(
-                          color: t.colorScheme.primary,
+              ),
+              const Spacer(),
+              if (onOpenMenu != null) PncPillMenuButton(onPressed: onOpenMenu!),
+            ],
+          ),
+          const SizedBox(height: 14),
+          // User Identity Card (Screenshot Screen 1)
+          Card(
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+              onTap: () => openPage<void>(
+                context,
+                CommandForm(
+                  title: 'Edit profile',
+                  action: 'save_profile',
+                  initial: p,
+                  fields: const [
+                    FieldSpec('display_name', 'Display name'),
+                    FieldSpec('city', 'City'),
+                    FieldSpec('phone', 'Phone', requiredValue: false),
+                  ],
+                  onSaved: (context, r) async {
+                    Navigator.pop(context);
+                    await c.refresh();
+                  },
+                ),
+              ),
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Row(
+                  children: [
+                    Container(
+                      width: 52,
+                      height: 52,
+                      decoration: const BoxDecoration(
+                        shape: BoxShape.circle,
+                        gradient: LinearGradient(
+                          begin: Alignment.topLeft,
+                          end: Alignment.bottomRight,
+                          colors: [
+                            PncPalette.emerald,
+                            PncPalette.parkingBlue,
+                          ],
                         ),
                       ),
-                    ],
+                      alignment: Alignment.center,
+                      child: Text(
+                        userInitials(name),
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 18,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 14),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: t.textTheme.titleMedium?.copyWith(
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                          if (email.isNotEmpty) ...[
+                            const SizedBox(height: 2),
+                            Text(
+                              email,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: t.textTheme.bodySmall,
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    PncBadgePill(roleLabel, tone: PncTone.green),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: 14),
+
+          // Grouped Card 1 (My vehicles, Saved listings, Payments & receipts, Messages, Cancellation meter)
+          Card(
+            clipBehavior: Clip.antiAlias,
+            child: Column(
+              children: [
+                _ProfileRow(
+                  icon: Icons.directions_car_outlined,
+                  title: 'My vehicles',
+                  subtitle: 'Parking fit & EV connectors',
+                  onTap: () => openPage<void>(context, const VehiclesPage()),
+                ),
+                Divider(height: 1, indent: 56, color: accent.hairline),
+                _ProfileRow(
+                  icon: Icons.favorite_border_rounded,
+                  title: 'Saved listings',
+                  onTap: () => openPage<void>(context, const SavedPage()),
+                ),
+                Divider(height: 1, indent: 56, color: accent.hairline),
+                _ProfileRow(
+                  icon: Icons.account_balance_wallet_outlined,
+                  title: 'Payments & receipts',
+                  subtitle: 'JazzCash & Easypaisa history',
+                  onTap: () => openPage<void>(context, const PaymentsPage()),
+                ),
+                Divider(height: 1, indent: 56, color: accent.hairline),
+                _ProfileRow(
+                  icon: Icons.chat_bubble_outline_rounded,
+                  title: 'Messages',
+                  onTap: () => openPage<void>(
+                    context,
+                    Scaffold(
+                      appBar: AppBar(title: const Text('Messages')),
+                      body: const InboxPage(),
+                    ),
                   ),
                 ),
-              ],
-            ),
-          ),
-        ),
-        Text('Your account', style: t.textTheme.titleMedium),
-        MenuRow(
-          icon: Icons.person_outline,
-          title: 'Edit profile',
-          subtitle: 'Your name, city and contact details',
-          onTap: () => openPage<void>(
-            context,
-            CommandForm(
-              title: 'Edit profile',
-              action: 'save_profile',
-              initial: p,
-              fields: const [
-                FieldSpec('display_name', 'Display name'),
-                FieldSpec('city', 'City'),
-                FieldSpec('phone', 'Phone', requiredValue: false),
-              ],
-              onSaved: (context, r) async {
-                Navigator.pop(context);
-                await c.refresh();
-              },
-            ),
-          ),
-        ),
-        MenuRow(
-          icon: Icons.history_rounded,
-          title: 'Booking history',
-          subtitle: 'Past bookings, receipts, and post-booking issue reports',
-          onTap: () => openPage<void>(
-            context,
-            Scaffold(
-              appBar: AppBar(title: const Text('Booking history')),
-              body: const BookingsPage(),
-            ),
-          ),
-        ),
-        MenuRow(
-          icon: Icons.directions_car_outlined,
-          title: 'My vehicles',
-          subtitle: 'Parking suitability and EV connectors',
-          onTap: () => openPage<void>(context, const VehiclesPage()),
-        ),
-        MenuRow(
-          icon: Icons.receipt_long_outlined,
-          title: 'Payments and receipts',
-          onTap: () => openPage<void>(context, const PaymentsPage()),
-        ),
-        MenuRow(
-          icon: Icons.policy_outlined,
-          title: 'Restrictions and appeals',
-          subtitle:
-              '${p['consecutive_strikes'] ?? 0} of 3 qualifying cancellations',
-          onTap: () => openPage<void>(context, const RestrictionsPage()),
-        ),
-        MenuRow(
-          icon: Icons.business_outlined,
-          title: c.provider ? 'Provider verification' : 'Become a provider',
-          subtitle: c.provider
-              ? 'View your approval and evidence'
-              : 'Offer parking or EV charging',
-          onTap: () => openPage<void>(context, const ProviderApplicationPage()),
-        ),
-        if (object(p['provider_application']).isNotEmpty) ...[
-          MenuRow(
-            icon: Icons.calendar_month_outlined,
-            title: 'Provider reservation history',
-            onTap: () => openPage<void>(
-              context,
-              Scaffold(
-                appBar: AppBar(
-                  title: const Text('Provider reservation history'),
+                Divider(height: 1, indent: 56, color: accent.hairline),
+                _ProfileRow(
+                  icon: Icons.shield_outlined,
+                  title: 'Cancellation meter',
+                  subtitle: '$strikes of 3 strikes',
+                  onTap: () =>
+                      openPage<void>(context, const RestrictionsPage()),
                 ),
-                body: const BookingsPage(provider: true),
-              ),
+              ],
             ),
           ),
-          MenuRow(
-            icon: Icons.account_balance_wallet_outlined,
-            title: 'Provider earnings history',
-            onTap: () => openPage<void>(
-              context,
-              Scaffold(
-                appBar: AppBar(title: const Text('Provider earnings history')),
-                body: const EarningsPage(),
-              ),
+          const SizedBox(height: 14),
+
+          // Grouped Card 2 (Become a provider / Switch workspace, Help & report, Settings)
+          Card(
+            clipBehavior: Clip.antiAlias,
+            child: Column(
+              children: [
+                if (c.provider) ...[
+                  _ProfileRow(
+                    icon: Icons.swap_horiz_rounded,
+                    title: c.workspace == 'provider'
+                        ? 'Switch to Consumer'
+                        : 'Switch to Provider',
+                    subtitle: c.workspace == 'provider'
+                        ? 'Book parking & EV charging'
+                        : 'Manage hubs, requests & earnings',
+                    onTap: () => c.setWorkspace(
+                      c.workspace == 'provider' ? 'consumer' : 'provider',
+                    ),
+                  ),
+                  Divider(height: 1, indent: 56, color: accent.hairline),
+                  _ProfileRow(
+                    icon: Icons.verified_outlined,
+                    title: 'Provider verification status',
+                    subtitle: 'View approval & private evidence',
+                    onTap: () => openPage<void>(
+                      context,
+                      const ProviderApplicationPage(),
+                    ),
+                  ),
+                ] else
+                  _ProfileRow(
+                    icon: Icons.swap_horiz_rounded,
+                    title: 'Become a provider',
+                    subtitle: 'Share your parking or charger',
+                    onTap: () => openPage<void>(
+                      context,
+                      const ProviderApplicationPage(),
+                    ),
+                  ),
+                if (c.administrator) ...[
+                  Divider(height: 1, indent: 56, color: accent.hairline),
+                  _ProfileRow(
+                    icon: Icons.admin_panel_settings_outlined,
+                    title: 'Admin workspace',
+                    subtitle: 'Verification queues, reports & policies',
+                    onTap: () => c.setWorkspace('admin'),
+                  ),
+                ],
+                Divider(height: 1, indent: 56, color: accent.hairline),
+                _ProfileRow(
+                  icon: Icons.help_outline_rounded,
+                  title: 'Help & report a problem',
+                  onTap: () => openPage<void>(context, const MyReportsPage()),
+                ),
+                Divider(height: 1, indent: 56, color: accent.hairline),
+                _ProfileRow(
+                  icon: Icons.wb_sunny_outlined,
+                  iconBg: const Color(0xFF0A1D13),
+                  iconFg: PncPalette.chargingLime,
+                  title: 'Settings',
+                  onTap: () => openPage<void>(context, const PreferencesPage()),
+                ),
+              ],
             ),
           ),
         ],
-        Text('Preferences and support', style: t.textTheme.titleMedium),
-        MenuRow(
-          icon: Icons.tune,
-          title: 'Appearance and notifications',
-          onTap: () => openPage<void>(context, const PreferencesPage()),
-        ),
-        MenuRow(
-          icon: Icons.support_agent,
-          title: 'My reports',
-          onTap: () => openPage<void>(context, const MyReportsPage()),
-        ),
-        MenuRow(
-          icon: Icons.lock_outline,
-          title: 'Security and privacy',
-          subtitle: 'Password, data export and account closure',
-          onTap: () => openPage<void>(context, const PrivacyPage()),
-        ),
-        MenuRow(
-          icon: Icons.description_outlined,
-          title: 'Service terms',
-          onTap: () => openPage<void>(context, const LegalPage()),
-        ),
-        MenuRow(
-          icon: Icons.privacy_tip_outlined,
-          title: 'Privacy notice',
-          onTap: () => openPage<void>(context, const LegalPage(privacy: true)),
-        ),
-        TaskButton(label: 'Sign out', task: (_) async => c.logout()),
-      ],
+      ),
     );
   }
 }
 
-class PreferencesPage extends StatelessWidget {
-  const PreferencesPage({super.key});
+class _ProfileRow extends StatelessWidget {
+  final IconData icon;
+  final Color? iconBg;
+  final Color? iconFg;
+  final String title;
+  final String? subtitle;
+  final VoidCallback onTap;
+
+  const _ProfileRow({
+    required this.icon,
+    this.iconBg,
+    this.iconFg,
+    required this.title,
+    this.subtitle,
+    required this.onTap,
+  });
+
   @override
   Widget build(BuildContext context) {
-    final c = AppScope.of(context), p = c.profile;
-    return Scaffold(
-      appBar: AppBar(title: const Text('Preferences')),
-      body: PageBody(
-        children: [
-          const PageHeading(
-            'Make it yours',
-            subtitle: 'Choose how Park N Charge looks and keeps you updated.',
-          ),
-          SectionCard(
-            title: 'Appearance',
-            children: [
-              DropdownButtonFormField<String>(
-                key: ValueKey(c.themeMode),
-                initialValue: switch (c.themeMode) {
-                  ThemeMode.light => 'light',
-                  ThemeMode.dark => 'dark',
-                  _ => 'system',
-                },
-                decoration: const InputDecoration(labelText: 'Theme'),
-                items: const [
-                  DropdownMenuItem(
-                    value: 'system',
-                    child: Text('Follow system'),
+    final t = Theme.of(context);
+    final colors = t.colorScheme;
+    final accent = PncAccentTheme.of(context);
+    return InkWell(
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
+        child: Row(
+          children: [
+            Container(
+              width: 34,
+              height: 34,
+              decoration: BoxDecoration(
+                color: iconBg ?? accent.groupedSurface,
+                borderRadius: BorderRadius.circular(10),
+              ),
+              alignment: Alignment.center,
+              child: Icon(
+                icon,
+                size: 18,
+                color: iconFg ?? colors.onSurface,
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    title,
+                    style: t.textTheme.titleSmall?.copyWith(
+                      fontWeight: FontWeight.w700,
+                    ),
                   ),
-                  DropdownMenuItem(value: 'light', child: Text('Light mode')),
-                  DropdownMenuItem(value: 'dark', child: Text('Dark mode')),
+                  if (subtitle != null) ...[
+                    const SizedBox(height: 1),
+                    Text(subtitle!, style: t.textTheme.labelSmall),
+                  ],
                 ],
-                onChanged: (v) async {
-                  try {
-                    await c.selectTheme(v!);
-                  } catch (e) {
-                    c.tell(friendlyError(e));
-                  }
-                },
               ),
-            ],
-          ),
-          SectionCard(
-            title: 'Notifications',
-            children: [
-              SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                title: const Text('Push notifications'),
-                subtitle: const Text(
-                  'Events always remain in your in-app inbox.',
+            ),
+            Icon(
+              Icons.chevron_right_rounded,
+              size: 20,
+              color: colors.onSurfaceVariant,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Settings Screen matching the attached Settings screenshot (middle phone):
+/// - APPEARANCE: 3-segment Light | Dark | System control (FR-07)
+/// - NOTIFICATIONS: Booking & payment updates (locked ON), Reminders, Offers & tips
+/// - SECURITY: Change password, Active sessions
+/// - PRIVACY & DATA: Request my data, Close my account (FR-08)
+/// - Bottom red "Log out" pill button
+class PreferencesPage extends StatefulWidget {
+  const PreferencesPage({super.key});
+
+  @override
+  State<PreferencesPage> createState() => _PreferencesPageState();
+}
+
+class _PreferencesPageState extends State<PreferencesPage> {
+  bool _offersEnabled = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = AppScope.of(context);
+    final p = c.profile;
+    final t = Theme.of(context);
+    final colors = t.colorScheme;
+    final accent = PncAccentTheme.of(context);
+    final dark = t.brightness == Brightness.dark;
+    final activeMode = switch (c.themeMode) {
+      ThemeMode.light => 'light',
+      ThemeMode.dark => 'dark',
+      _ => 'system',
+    };
+
+    Widget modeChip(String value, String labelText, IconData? icon) {
+      final selected = activeMode == value;
+      return Expanded(
+        child: GestureDetector(
+          key: ValueKey('theme-$value'),
+          onTap: () async {
+            try {
+              await c.selectTheme(value);
+            } catch (e) {
+              c.tell(friendlyError(e));
+            }
+          },
+          child: AnimatedContainer(
+            duration: MediaQuery.disableAnimationsOf(context)
+                ? Duration.zero
+                : const Duration(milliseconds: 160),
+            padding: const EdgeInsets.symmetric(vertical: 10),
+            decoration: BoxDecoration(
+              color: selected ? colors.surface : Colors.transparent,
+              borderRadius: BorderRadius.circular(11),
+              boxShadow: selected
+                  ? [
+                      BoxShadow(
+                        color: Colors.black.withValues(alpha: dark ? 0.3 : 0.06),
+                        blurRadius: 6,
+                        offset: const Offset(0, 2),
+                      ),
+                    ]
+                  : null,
+            ),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                if (icon != null) ...[
+                  Icon(
+                    icon,
+                    size: 15,
+                    color: selected
+                        ? colors.onSurface
+                        : colors.onSurfaceVariant,
+                  ),
+                  const SizedBox(width: 5),
+                ],
+                Text(
+                  labelText,
+                  style: t.textTheme.labelMedium?.copyWith(
+                    fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
+                    color:
+                        selected ? colors.onSurface : colors.onSurfaceVariant,
+                  ),
                 ),
-                value: p['push_enabled'] == true,
-                onChanged: (v) async {
-                  try {
-                    if (v)
-                      await enablePush(c);
-                    else
-                      await disablePush(c);
-                    await c.api.command('save_preferences', {
-                      'push_enabled': v,
-                    });
-                    await c.refresh();
-                  } catch (e) {
-                    c.tell(friendlyError(e));
-                  }
-                },
-              ),
-              SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                title: const Text('Booking reminders'),
-                value: p['reminders_enabled'] == true,
-                onChanged: (v) async {
-                  try {
-                    await c.api.command('save_preferences', {
-                      'reminders_enabled': v,
-                    });
-                    await c.refresh();
-                  } catch (e) {
-                    c.tell(friendlyError(e));
-                  }
-                },
-              ),
-            ],
+              ],
+            ),
           ),
-        ],
+        ),
+      );
+    }
+
+    return Scaffold(
+      body: SafeArea(
+        child: Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 10, 16, 8),
+              child: Row(
+                children: [
+                  const PncBackButton(),
+                  const SizedBox(width: 12),
+                  Text(
+                    'Settings',
+                    style: t.textTheme.titleLarge?.copyWith(
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            Expanded(
+              child: ListView(
+                padding: const EdgeInsets.fromLTRB(18, 10, 18, 24),
+                children: [
+                  Text(
+                    'APPEARANCE',
+                    style: t.textTheme.labelSmall?.copyWith(
+                      letterSpacing: 0.8,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Container(
+                    padding: const EdgeInsets.all(4),
+                    decoration: BoxDecoration(
+                      color: accent.controlTrack,
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                    child: Row(
+                      children: [
+                        modeChip('light', 'Light', Icons.wb_sunny_outlined),
+                        modeChip('dark', 'Dark', Icons.dark_mode_outlined),
+                        modeChip('system', 'System', null),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 20),
+
+                  Text(
+                    'NOTIFICATIONS',
+                    style: t.textTheme.labelSmall?.copyWith(
+                      letterSpacing: 0.8,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Card(
+                    clipBehavior: Clip.antiAlias,
+                    child: Column(
+                      children: [
+                        ListTile(
+                          title: Text(
+                            'Booking & payment updates',
+                            style: t.textTheme.titleSmall?.copyWith(
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          subtitle: const Text(
+                            'Always on — essential records',
+                          ),
+                          trailing: CupertinoSwitch(
+                            value: true,
+                            activeTrackColor: PncPalette.emerald,
+                            onChanged: (_) => c.tell(
+                              'Essential booking & payment records cannot be turned off (FR-07).',
+                            ),
+                          ),
+                        ),
+                        Divider(height: 1, indent: 16, color: accent.hairline),
+                        ListTile(
+                          title: Text(
+                            'Reminders',
+                            style: t.textTheme.titleSmall?.copyWith(
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          trailing: CupertinoSwitch(
+                            value: p['reminders_enabled'] == true,
+                            activeTrackColor: PncPalette.emerald,
+                            onChanged: (v) async {
+                              try {
+                                await c.api.command('save_preferences', {
+                                  'reminders_enabled': v,
+                                });
+                                await c.refresh();
+                              } catch (e) {
+                                c.tell(friendlyError(e));
+                              }
+                            },
+                          ),
+                        ),
+                        Divider(height: 1, indent: 16, color: accent.hairline),
+                        ListTile(
+                          title: Text(
+                            'Push notifications',
+                            style: t.textTheme.titleSmall?.copyWith(
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          trailing: CupertinoSwitch(
+                            value: p['push_enabled'] == true,
+                            activeTrackColor: PncPalette.emerald,
+                            onChanged: (v) async {
+                              try {
+                                if (v) {
+                                  await enablePush(c);
+                                } else {
+                                  await disablePush(c);
+                                }
+                                await c.api.command('save_preferences', {
+                                  'push_enabled': v,
+                                });
+                                await c.refresh();
+                              } catch (e) {
+                                c.tell(friendlyError(e));
+                              }
+                            },
+                          ),
+                        ),
+                        Divider(height: 1, indent: 16, color: accent.hairline),
+                        ListTile(
+                          title: Text(
+                            'Offers & tips',
+                            style: t.textTheme.titleSmall?.copyWith(
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          trailing: CupertinoSwitch(
+                            value: _offersEnabled,
+                            activeTrackColor: PncPalette.emerald,
+                            onChanged: (v) =>
+                                setState(() => _offersEnabled = v),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 20),
+
+                  Text(
+                    'SECURITY',
+                    style: t.textTheme.labelSmall?.copyWith(
+                      letterSpacing: 0.8,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Card(
+                    clipBehavior: Clip.antiAlias,
+                    child: Column(
+                      children: [
+                        _ProfileRow(
+                          icon: Icons.key_outlined,
+                          title: 'Change password',
+                          onTap: () =>
+                              openPage<void>(context, const PasswordPage()),
+                        ),
+                        Divider(height: 1, indent: 56, color: accent.hairline),
+                        _ProfileRow(
+                          icon: Icons.lock_outline_rounded,
+                          title: 'Active sessions',
+                          onTap: () =>
+                              openPage<void>(context, const PrivacyPage()),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 20),
+
+                  Text(
+                    'PRIVACY & DATA',
+                    style: t.textTheme.labelSmall?.copyWith(
+                      letterSpacing: 0.8,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Card(
+                    clipBehavior: Clip.antiAlias,
+                    child: Column(
+                      children: [
+                        _ProfileRow(
+                          icon: Icons.description_outlined,
+                          title: 'Request my data',
+                          onTap: () async {
+                            try {
+                              final data = await c.api.read('my_data');
+                              await saveJson(
+                                'Park_N_Charge_My_Data.json',
+                                data,
+                              );
+                              await c.api.command('request_data', {});
+                              c.tell('Personal data export ready.');
+                            } catch (e) {
+                              c.tell(friendlyError(e));
+                            }
+                          },
+                        ),
+                        Divider(height: 1, indent: 56, color: accent.hairline),
+                        InkWell(
+                          onTap: () async {
+                            if (!await confirmDialog(
+                              context,
+                              'Close your account?',
+                              'Closure stops new activity and revokes sessions. Required booking, payment and report records follow the retention policy (FR-08).',
+                            )) {
+                              return;
+                            }
+                            try {
+                              await disablePush(c);
+                            } catch (_) {}
+                            try {
+                              await c.api.edge('account', {
+                                'action': 'close',
+                                'request_id': newId(),
+                              });
+                              await c.logout();
+                            } catch (e) {
+                              c.tell(friendlyError(e));
+                            }
+                          },
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 14,
+                              vertical: 13,
+                            ),
+                            child: Row(
+                              children: [
+                                Container(
+                                  width: 34,
+                                  height: 34,
+                                  decoration: BoxDecoration(
+                                    color: dark
+                                        ? PncPalette.darkRedSoft
+                                        : PncPalette.redSoft,
+                                    borderRadius: BorderRadius.circular(10),
+                                  ),
+                                  alignment: Alignment.center,
+                                  child: Icon(
+                                    Icons.delete_outline_rounded,
+                                    size: 18,
+                                    color: dark
+                                        ? PncPalette.darkRedInk
+                                        : PncPalette.redInk,
+                                  ),
+                                ),
+                                const SizedBox(width: 12),
+                                Expanded(
+                                  child: Text(
+                                    'Close my account',
+                                    style: t.textTheme.titleSmall?.copyWith(
+                                      color: dark
+                                          ? PncPalette.darkRedInk
+                                          : PncPalette.redInk,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                ),
+                                Icon(
+                                  Icons.chevron_right_rounded,
+                                  size: 20,
+                                  color: colors.onSurfaceVariant,
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 18),
+                  // Bottom Red "Log out" Pill Card (Settings Screenshot)
+                  Card(
+                    clipBehavior: Clip.antiAlias,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(99),
+                      side: BorderSide(color: accent.hairline),
+                    ),
+                    child: InkWell(
+                      onTap: () async => c.logout(),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 14),
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Icon(
+                              Icons.logout_rounded,
+                              size: 19,
+                              color: dark
+                                  ? PncPalette.darkRedInk
+                                  : PncPalette.redInk,
+                            ),
+                            const SizedBox(width: 8),
+                            Text(
+                              'Log out',
+                              style: t.textTheme.titleSmall?.copyWith(
+                                color: dark
+                                    ? PncPalette.darkRedInk
+                                    : PncPalette.redInk,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      TextButton(
+                        onPressed: () =>
+                            openPage<void>(context, const LegalPage()),
+                        child: const Text('Terms'),
+                      ),
+                      TextButton(
+                        onPressed: () => openPage<void>(
+                          context,
+                          const LegalPage(privacy: true),
+                        ),
+                        child: const Text('Privacy'),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -281,69 +771,30 @@ class PrivacyPage extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = AppScope.of(context);
     return Scaffold(
-      appBar: AppBar(title: const Text('Security and privacy')),
+      appBar: AppBar(title: const Text('Active sessions & privacy')),
       body: PageBody(
         children: [
-          const PageHeading(
-            'You control your account',
-            subtitle: 'Manage your password, request your data or close your account.',
+          Card(
+            child: ListTile(
+              leading: const Icon(
+                Icons.smartphone_rounded,
+                color: PncPalette.emeraldDeep,
+              ),
+              title: const Text('Current signed-in device'),
+              subtitle: Text('${c.api.client.auth.currentUser?.email ?? ''}'),
+              trailing: const PncBadgePill('Active'),
+            ),
+          ),
+          TaskButton(
+            label: 'Sign out of this device',
+            outlined: true,
+            destructive: true,
+            task: (_) async => c.logout(),
           ),
           MenuRow(
             icon: Icons.password,
             title: 'Change password',
             onTap: () => openPage<void>(context, const PasswordPage()),
-          ),
-          SectionCard(
-            title: 'Your personal data',
-            children: [
-              const Text(
-                'Download a copy of your account records or ask for a review of your personal data.',
-              ),
-              TaskButton(
-                label: 'Save a copy of my account data',
-                task: (_) async {
-                  final data = await c.api.read('my_data');
-                  await saveJson('Park_N_Charge_My_Data.json', data);
-                },
-              ),
-              TaskButton(
-                label: 'Request account data review',
-                task: (id) async {
-                  await c.api.command('request_data', {}, requestId: id);
-                  c.tell('Data access request submitted.');
-                },
-              ),
-            ],
-          ),
-          SectionCard(
-            title: 'Close your account',
-            children: [
-              const Text(
-                'Closure stops new activity and revokes access. Required booking, financial and investigation records follow the retention policy.',
-              ),
-              TaskButton(
-                label: 'Close my account',
-                destructive: true,
-                task: (_) async {
-                  if (!await confirmDialog(
-                    context,
-                    'Close your account?',
-                    'This prevents new activity and revokes your app access. Required booking, payment and investigation records may be retained under the stated retention policy.',
-                  ))
-                    return;
-                  try {
-                    await disablePush(c);
-                  } catch (_) {
-                    /* Closure must remain available if push registration is offline. */
-                  }
-                  await c.api.edge('account', {
-                    'action': 'close',
-                    'request_id': newId(),
-                  });
-                  await c.logout();
-                },
-              ),
-            ],
           ),
         ],
       ),
@@ -398,10 +849,11 @@ class _PasswordPageState extends State<PasswordPage> {
           TaskButton(
             label: 'Change password',
             task: (_) async {
-              if (next.text.length < 12 || next.text != confirm.text)
-                throw const FormatException(
-                  'Use at least 12 characters and matching passwords.',
-                );
+              final err = validateStrongPassword(next.text);
+              if (err != null) throw FormatException(err);
+              if (next.text != confirm.text) {
+                throw const FormatException('Passwords do not match.');
+              }
               await c.api.client.auth.signInWithPassword(
                 email: c.api.client.auth.currentUser!.email!,
                 password: old.text,
@@ -422,54 +874,245 @@ class _PasswordPageState extends State<PasswordPage> {
   }
 }
 
+/// My Vehicles Screen matching the attached Screenshot (right phone):
+/// - Back button + "My vehicles" + "Used to check parking fit and charger compatibility"
+/// - Default vehicle highlighted with emerald border, emerald car icon square, & "Default" pill
+/// - Rounded attribute chips (category, connector / Parking only)
+/// - Sticky emerald "+ Add vehicle" CTA at bottom
 class VehiclesPage extends StatelessWidget {
   const VehiclesPage({super.key});
+
   @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(
-      title: const Text('My vehicles'),
-      actions: [
-        IconButton(
-          tooltip: 'Add vehicle',
-          icon: const Icon(Icons.add),
-          onPressed: () => openPage<void>(context, const VehicleEditor()),
+  Widget build(BuildContext context) {
+    final t = Theme.of(context);
+    final accent = PncAccentTheme.of(context);
+    final dark = t.brightness == Brightness.dark;
+
+    return Scaffold(
+      body: SafeArea(
+        child: Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 10, 16, 8),
+              child: Row(
+                children: [
+                  const PncBackButton(),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'My vehicles',
+                          style: t.textTheme.titleLarge?.copyWith(
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                        Text(
+                          'Used to check parking fit and charger compatibility',
+                          style: t.textTheme.bodySmall,
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            Expanded(
+              child: QueryView(
+                action: 'vehicles',
+                builder: (context, value) {
+                  final rows = records(value);
+                  if (rows.isEmpty) {
+                    return PageBody(
+                      children: [
+                        EmptyState(
+                          title: 'Add your first vehicle',
+                          message:
+                              'Add your car, SUV, or EV so Park N\' Charge checks parking fit and connector compatibility (FR-06).',
+                          icon: Icons.directions_car_outlined,
+                        ),
+                      ],
+                    );
+                  }
+                  return ListView.separated(
+                    padding: const EdgeInsets.fromLTRB(18, 10, 18, 24),
+                    itemCount: rows.length,
+                    separatorBuilder: (_, __) => const SizedBox(height: 12),
+                    itemBuilder: (context, index) {
+                      final v = rows[index];
+                      final isDefault = index == 0;
+                      final isElectric = v['electric'] == true;
+                      return Card(
+                        clipBehavior: Clip.antiAlias,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(18),
+                          side: BorderSide(
+                            color: isDefault
+                                ? PncPalette.emerald
+                                : accent.hairline,
+                            width: isDefault ? 1.5 : 1,
+                          ),
+                        ),
+                        child: InkWell(
+                          onTap: () =>
+                              openPage<void>(context, VehicleEditor(vehicle: v)),
+                          child: Padding(
+                            padding: const EdgeInsets.all(15),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  children: [
+                                    Container(
+                                      width: 44,
+                                      height: 44,
+                                      decoration: BoxDecoration(
+                                        color: isDefault
+                                            ? PncPalette.emerald
+                                            : accent.groupedSurface,
+                                        borderRadius: BorderRadius.circular(13),
+                                      ),
+                                      alignment: Alignment.center,
+                                      child: Icon(
+                                        Icons.directions_car_rounded,
+                                        color: isDefault
+                                            ? PncPalette.emeraldOnBright
+                                            : t.colorScheme.onSurface,
+                                        size: 22,
+                                      ),
+                                    ),
+                                    const SizedBox(width: 12),
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Text(
+                                            '${v['label']}',
+                                            style: t.textTheme.titleMedium
+                                                ?.copyWith(
+                                              fontWeight: FontWeight.w800,
+                                            ),
+                                          ),
+                                          const SizedBox(height: 2),
+                                          Text(
+                                            [
+                                              if ('${v['registration'] ?? ''}'
+                                                  .isNotEmpty)
+                                                '${v['registration']}',
+                                              isElectric
+                                                  ? 'Electric'
+                                                  : 'Petrol / ICE',
+                                            ].join(' · '),
+                                            style: t.textTheme.bodySmall,
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                    if (isDefault)
+                                      const PncBadgePill('Default')
+                                    else
+                                      IconButton(
+                                        tooltip: 'Archive vehicle',
+                                        icon: const Icon(
+                                          Icons.delete_outline_rounded,
+                                          size: 20,
+                                        ),
+                                        onPressed: () async {
+                                          if (await confirmDialog(
+                                                context,
+                                                'Archive vehicle?',
+                                                'Vehicle history remains attached to past bookings.',
+                                              ) &&
+                                              context.mounted) {
+                                            await runCommand(
+                                              context,
+                                              'archive_vehicle',
+                                              {'id': v['id']},
+                                            );
+                                          }
+                                        },
+                                      ),
+                                  ],
+                                ),
+                                const SizedBox(height: 12),
+                                Wrap(
+                                  spacing: 8,
+                                  runSpacing: 6,
+                                  children: [
+                                    _VehicleTag(label(v['category'])),
+                                    if (isElectric && v['connector'] != null)
+                                      _VehicleTag(
+                                        '${v['connector']}',
+                                        icon: Icons.bolt_rounded,
+                                        highlight: dark
+                                            ? PncPalette.emeraldBright
+                                            : PncPalette.emeraldDeep,
+                                      )
+                                    else
+                                      const _VehicleTag('Parking only'),
+                                  ],
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      );
+                    },
+                  );
+                },
+              ),
+            ),
+            ConsumerFooter(
+              child: FilledButton(
+                onPressed: () =>
+                    openPage<void>(context, const VehicleEditor()),
+                child: const Text('+ Add vehicle'),
+              ),
+            ),
+          ],
         ),
-      ],
-    ),
-    body: PagedRecords(
-      action: 'vehicles',
-      emptyTitle: 'Add your first vehicle',
-      empty: 'A vehicle helps us check parking suitability and charging compatibility before you book.',
-      emptyIcon: Icons.directions_car_outlined,
-      emptyAction: FilledButton.icon(
-        onPressed: () => openPage<void>(context, const VehicleEditor()),
-        icon: const Icon(Icons.add),
-        label: const Text('Add a vehicle'),
       ),
-      tile: (context, v) => Card(
-        child: ListTile(
-          title: Text('${v['label']}'),
-          subtitle: Text(
-            '${label(v['category'])} · ${v['electric'] == true ? 'Electric · ${v['connector']}' : 'Non-electric'}',
-          ),
-          onTap: () => openPage<void>(context, VehicleEditor(vehicle: v)),
-          trailing: IconButton(
-            tooltip: 'Archive vehicle',
-            icon: const Icon(Icons.archive_outlined),
-            onPressed: () async {
-              if (await confirmDialog(
-                    context,
-                    'Archive vehicle?',
-                    'Vehicle history remains attached to previous bookings. Active bookings must be resolved first.',
-                  ) &&
-                  context.mounted)
-                await runCommand(context, 'archive_vehicle', {'id': v['id']});
-            },
-          ),
-        ),
+    );
+  }
+}
+
+class _VehicleTag extends StatelessWidget {
+  final String text;
+  final IconData? icon;
+  final Color? highlight;
+  const _VehicleTag(this.text, {this.icon, this.highlight});
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Theme.of(context);
+    final accent = PncAccentTheme.of(context);
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+      decoration: BoxDecoration(
+        color: accent.groupedSurface,
+        borderRadius: BorderRadius.circular(99),
+        border: Border.all(color: accent.hairline),
       ),
-    ),
-  );
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (icon != null) ...[
+            Icon(icon, size: 13, color: highlight ?? t.colorScheme.onSurface),
+            const SizedBox(width: 4),
+          ],
+          Text(
+            text,
+            style: t.textTheme.labelSmall?.copyWith(
+              fontWeight: FontWeight.w700,
+              color: t.colorScheme.onSurface,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 class VehicleEditor extends StatefulWidget {
@@ -511,12 +1154,16 @@ class _VehicleEditorState extends State<VehicleEditor> {
         children: [
           TextField(
             controller: name,
-            decoration: const InputDecoration(labelText: 'Vehicle name'),
+            decoration: const InputDecoration(
+              labelText: 'Vehicle name',
+              hintText: 'e.g. Nissan Leaf',
+            ),
           ),
           TextField(
             controller: registration,
             decoration: const InputDecoration(
-              labelText: 'Registration · optional',
+              labelText: 'Registration plate · optional',
+              hintText: 'e.g. LEA 1234',
             ),
           ),
           DropdownButtonFormField(
@@ -546,8 +1193,9 @@ class _VehicleEditorState extends State<VehicleEditor> {
           TaskButton(
             label: 'Save vehicle',
             task: (id) async {
-              if (name.text.trim().isEmpty)
+              if (name.text.trim().isEmpty) {
                 throw const FormatException('Enter a vehicle name.');
+              }
               await c.api.command('save_vehicle', {
                 if (widget.vehicle['id'] != null) 'id': widget.vehicle['id'],
                 'label': name.text.trim(),
@@ -566,18 +1214,26 @@ class _VehicleEditorState extends State<VehicleEditor> {
   }
 }
 
+/// Provider PDF Pages 1 & 2 — Become a Provider & Application Status:
+/// - Editable state (Page 1): 3-segment progress bar, APPLICANT DETAILS card,
+///   Verification documents (CNIC, Ownership/NOC, Site & charger photos) with
+///   Scanned ✓ / Ready ✓ pills, Private verification card, Submit button.
+/// - Submitted / Approved state (Page 2): Dark status hero card, Review &
+///   resubmission history timeline, FR-13 blue note, Open Provider workspace &
+///   View uploaded evidence buttons.
 class ProviderApplicationPage extends StatelessWidget {
   const ProviderApplicationPage({super.key});
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Become a provider')),
-    body: QueryView(
-      action: 'provider_application',
-      builder: (context, value) => _ProviderOnboardingBody(
-        key: ValueKey(
-          '${object(value)['id']}-${object(value)['revision']}-${object(value)['status']}-${records(object(value)['files']).length}',
+    body: SafeArea(
+      child: QueryView(
+        action: 'provider_application',
+        builder: (context, value) => _ProviderOnboardingBody(
+          key: ValueKey(
+            '${object(value)['id']}-${object(value)['revision']}-${object(value)['status']}-${records(object(value)['files']).length}',
+          ),
+          application: object(value),
         ),
-        application: object(value),
       ),
     ),
   );
@@ -705,13 +1361,7 @@ class _ProviderOnboardingBodyState extends State<_ProviderOnboardingBody> {
       };
       await c.api.upload(bytes, mime, 'provider', appId, category);
       c.changed();
-      c.tell(
-        category == 'resource'
-            ? 'Area picture uploaded.'
-            : category == 'identity'
-                ? 'CNIC photo uploaded.'
-                : 'Permission document uploaded.',
-      );
+      c.tell('Verification document uploaded privately (FR-10).');
     } catch (e) {
       if (mounted) setState(() => _inlineError = friendlyError(e));
     } finally {
@@ -723,12 +1373,11 @@ class _ProviderOnboardingBodyState extends State<_ProviderOnboardingBody> {
   Widget build(BuildContext context) {
     final c = AppScope.of(context);
     final t = Theme.of(context);
-    final colors = t.colorScheme;
     final accent = PncAccentTheme.of(context);
+    final dark = t.brightness == Brightness.dark;
     final a = widget.application;
     final status = '${a['status'] ?? ''}';
-    final editable =
-        a.isEmpty ||
+    final editable = a.isEmpty ||
         const ['draft', 'changes_requested', 'rejected'].contains(status);
 
     final activeFiles = records(a['files'])
@@ -745,350 +1394,508 @@ class _ProviderOnboardingBodyState extends State<_ProviderOnboardingBody> {
     final cnicFile = fileFor('identity');
     final permissionFile = fileFor('permission');
     final detailsReady = _validateDetails().isEmpty;
-    final canSubmit =
-        editable &&
+    final canSubmit = editable &&
         detailsReady &&
         areaFile != null &&
         cnicFile != null &&
         _liabilityAccepted;
 
-    return PageBody(
-      children: [
-        // Top status banner
-        Container(
-          padding: const EdgeInsets.all(18),
-          decoration: BoxDecoration(
-            color: colors.surface,
-            borderRadius: BorderRadius.circular(PncRadius.control),
-            border: Border.all(color: accent.hairline),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Container(
-                    width: 42,
-                    height: 42,
-                    decoration: BoxDecoration(
-                      color: colors.primaryContainer,
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: Icon(
-                      status == 'approved'
-                          ? Icons.verified_rounded
-                          : Icons.add_business_rounded,
-                      color: colors.primary,
-                    ),
+    // Provider PDF Page 2 — Verification Status (Pending or Approved)
+    if (!editable) {
+      final approved = status == 'approved';
+      return Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 10, 16, 8),
+            child: Row(
+              children: [
+                const PncBackButton(),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Application status',
+                        style: t.textTheme.titleLarge?.copyWith(
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                      Text(
+                        'App #PRV-${identifier(a['id']).toUpperCase()} · ${shortDisplayName('${a['legal_name'] ?? 'Applicant'}')}',
+                        style: t.textTheme.bodySmall,
+                      ),
+                    ],
                   ),
-                  const SizedBox(width: 14),
-                  Expanded(
+                ),
+                PncBadgePill(
+                  approved ? 'Approved ✓' : stateText(status),
+                  tone: approved ? PncTone.green : PncTone.amber,
+                ),
+              ],
+            ),
+          ),
+          Expanded(
+            child: ListView(
+              padding: const EdgeInsets.fromLTRB(18, 10, 18, 24),
+              children: [
+                // Dark Status Hero Card (Provider PDF Page 2)
+                Container(
+                  padding: const EdgeInsets.all(22),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF0A1410),
+                    borderRadius: BorderRadius.circular(20),
+                    border: Border.all(color: PncPalette.darkHairline),
+                  ),
+                  child: Column(
+                    children: [
+                      Container(
+                        width: 58,
+                        height: 58,
+                        decoration: const BoxDecoration(
+                          color: PncPalette.emeraldSoftDark,
+                          shape: BoxShape.circle,
+                        ),
+                        alignment: Alignment.center,
+                        child: Icon(
+                          approved
+                              ? Icons.check_rounded
+                              : Icons.hourglass_top_rounded,
+                          color: PncPalette.emeraldBright,
+                          size: 30,
+                        ),
+                      ),
+                      const SizedBox(height: 14),
+                      Text(
+                        approved
+                            ? 'Provider privileges active'
+                            : 'Application under review',
+                        textAlign: TextAlign.center,
+                        style: t.textTheme.titleLarge?.copyWith(
+                          color: Colors.white,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        approved
+                            ? 'You can now create and submit listings. Consumer workspace access remains active.'
+                            : 'An administrator is verifying your CNIC, ownership proof, and site photos.',
+                        textAlign: TextAlign.center,
+                        style: t.textTheme.bodySmall?.copyWith(
+                          color: PncPalette.darkMuted,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 18),
+                Text(
+                  'Review & resubmission history',
+                  style: t.textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+                const SizedBox(height: 10),
+                Card(
+                  child: Padding(
+                    padding: const EdgeInsets.all(16),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(
-                          status == 'approved'
-                              ? 'Verified provider'
-                              : status == 'pending'
-                                  ? 'Application under review'
-                                  : 'Host parking or EV charging',
-                          style: t.textTheme.titleMedium,
+                        if (records(a['history']).isEmpty)
+                          Text(
+                            'Submitted ${dateTimeText(a['submitted_at'] ?? a['created_at'])} · Revision ${a['revision'] ?? 1}',
+                            style: t.textTheme.bodySmall,
+                          )
+                        else
+                          for (final h in records(a['history'])) ...[
+                            Row(
+                              children: [
+                                Container(
+                                  width: 9,
+                                  height: 9,
+                                  decoration: BoxDecoration(
+                                    color: '${h['action']}'.contains('approve')
+                                        ? PncPalette.emerald
+                                        : PncPalette.darkAmberInk,
+                                    shape: BoxShape.circle,
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Text(
+                                    label(h['action']),
+                                    style: t.textTheme.titleSmall?.copyWith(
+                                      fontWeight: FontWeight.w800,
+                                    ),
+                                  ),
+                                ),
+                                Text(
+                                  bookingDate(h['created_at']),
+                                  style: t.textTheme.labelSmall,
+                                ),
+                              ],
+                            ),
+                            if ('${object(h['detail'])['reason'] ?? ''}'
+                                .isNotEmpty) ...[
+                              const SizedBox(height: 4),
+                              Padding(
+                                padding: const EdgeInsets.only(left: 17),
+                                child: Text(
+                                  '"${object(h['detail'])['reason']}"',
+                                  style: t.textTheme.bodySmall,
+                                ),
+                              ),
+                            ],
+                            const SizedBox(height: 12),
+                          ],
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 14),
+                // Blue FR-13 note card
+                Container(
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(
+                    color: dark
+                        ? PncPalette.parkingSoftDark
+                        : PncPalette.parkingSoftLight,
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(
+                      color: PncPalette.parkingBlue.withValues(alpha: 0.3),
+                    ),
+                  ),
+                  child: RichText(
+                    text: TextSpan(
+                      style: t.textTheme.bodySmall?.copyWith(
+                        color: dark
+                            ? PncPalette.parkingBlueLight
+                            : PncPalette.parkingInkLight,
+                        height: 1.4,
+                      ),
+                      children: const [
+                        TextSpan(
+                          text: 'Note (FR-13): ',
+                          style: TextStyle(fontWeight: FontWeight.w800),
                         ),
-                        const SizedBox(height: 2),
-                        Text(
-                          status == 'approved'
-                              ? 'Your account is approved to publish bays and accept bookings.'
-                              : status == 'pending'
-                                  ? 'Our team is reviewing your CNIC, area photo, and liability consent.'
-                                  : 'Submit your details, CNIC, a picture of your area, and consent form.',
-                          style: t.textTheme.bodySmall?.copyWith(
-                            color: colors.onSurfaceVariant,
-                          ),
+                        TextSpan(
+                          text:
+                              'Provider approval enables listing drafts, but each individual listing still requires administrator review before going live.',
                         ),
                       ],
                     ),
                   ),
-                ],
-              ),
-              if (a.isNotEmpty) ...[
-                const SizedBox(height: 12),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    StatusPill(status),
-                    if (a['revision'] != null)
-                      Text(
-                        'Revision ${a['revision']}',
-                        style: t.textTheme.bodySmall?.copyWith(
-                          color: colors.onSurfaceVariant,
-                        ),
-                      ),
-                  ],
                 ),
               ],
-              if ('${a['feedback'] ?? ''}'.isNotEmpty) ...[
-                const SizedBox(height: 12),
-                Info('Reviewer feedback: ${a['feedback']}', warning: status != 'approved'),
+            ),
+          ),
+          ConsumerFooter(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (approved)
+                  FilledButton(
+                    onPressed: () {
+                      c.setWorkspace('provider');
+                      Navigator.of(context).popUntil((r) => r.isFirst);
+                    },
+                    child: const Text('Open Provider workspace'),
+                  ),
+                if (activeFiles.isNotEmpty) ...[
+                  if (approved) const SizedBox(height: 10),
+                  OutlinedButton(
+                    onPressed: () => openPage<void>(
+                      context,
+                      FilePage(file: activeFiles.first),
+                    ),
+                    child: const Text('View uploaded evidence'),
+                  ),
+                ],
               ],
+            ),
+          ),
+        ],
+      );
+    }
+
+    // Provider PDF Page 1 — Become a Provider Application Form
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 10, 16, 8),
+          child: Row(
+            children: [
+              const PncBackButton(),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Become a provider',
+                      style: t.textTheme.titleLarge?.copyWith(
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    Text(
+                      'Keep consumer access · Lahore Pilot',
+                      style: t.textTheme.bodySmall,
+                    ),
+                  ],
+                ),
+              ),
             ],
           ),
         ),
-
-        if (_inlineError != null) Info(_inlineError!, warning: true),
-
-        if (!editable) ...[
-          Facts({
-            'Legal name': a['legal_name'],
-            'Phone number': a['phone'],
-            'CNIC / ID': a['identity_number'],
-            'Area & permission': a['permission_description'],
-            'Consent & liability': a['liability_consent'] == true
-                ? 'Signed (${a['liability_version'] ?? _liabilityVersion})'
-                : 'Not signed',
-            if (a['submitted_at'] != null)
-              'Submitted': dateTimeText(a['submitted_at']),
-          }),
-          for (final f in activeFiles)
-            Card(
-              child: ListTile(
-                leading: Icon(
-                  f['category'] == 'resource'
-                      ? Icons.photo_camera_outlined
-                      : Icons.badge_outlined,
-                  color: colors.primary,
-                ),
-                title: Text(
-                  f['category'] == 'resource'
-                      ? 'Picture of the area'
-                      : f['category'] == 'identity'
-                          ? 'CNIC / Identity photo'
-                          : 'Ownership / permission proof',
-                ),
-                subtitle: Text(
-                  '${(whole(f['size_bytes']) / 1024).ceil()} KB · ${label(f['scan_status'])}',
-                ),
-                trailing: const Icon(Icons.open_in_new_rounded, size: 18),
-                onTap: () => openPage<void>(context, FilePage(file: f)),
-              ),
-            ),
-        ] else ...[
-          // Step 1: Contact & Identity
-          _SectionCard(
-            step: '1',
-            title: 'Your details & contact',
-            subtitle: 'Private verification details for host approval.',
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                TextField(
-                  key: const ValueKey('provider-legal-name'),
-                  controller: _legalName,
-                  onChanged: (_) => setState(() {}),
-                  decoration: const InputDecoration(
-                    labelText: 'Full legal name',
-                    hintText: 'e.g. Ayesha Khan',
-                    prefixIcon: Icon(Icons.person_outline_rounded, size: 20),
-                  ),
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  key: const ValueKey('provider-phone'),
-                  controller: _phone,
-                  keyboardType: TextInputType.phone,
-                  onChanged: (_) => setState(() {}),
-                  decoration: const InputDecoration(
-                    labelText: 'Phone number',
-                    hintText: '+92 300 1234567',
-                    prefixIcon: Icon(Icons.phone_outlined, size: 20),
-                  ),
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  key: const ValueKey('provider-cnic'),
-                  controller: _cnic,
-                  onChanged: (_) => setState(() {}),
-                  decoration: const InputDecoration(
-                    labelText: 'CNIC number',
-                    hintText: '35202-1234567-1',
-                    prefixIcon: Icon(Icons.badge_outlined, size: 20),
-                  ),
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  key: const ValueKey('provider-area-details'),
-                  controller: _areaDetails,
-                  minLines: 3,
-                  maxLines: 5,
-                  onChanged: (_) => setState(() {}),
-                  decoration: const InputDecoration(
-                    labelText: 'Parking / charging area & permission',
-                    hintText:
-                        'Describe the address, bay capacity, charger type, and confirm you own or have permission to host.',
-                    alignLabelWithHint: true,
-                  ),
-                ),
-              ],
-            ),
-          ),
-
-          // Step 2: Required Photos (Picture of the Area + CNIC)
-          _SectionCard(
-            step: '2',
-            title: 'Upload verification photos',
-            subtitle: 'Attach a clear photo of your area and your CNIC.',
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                _UploadSlot(
-                  key: const ValueKey('upload-area-photo'),
-                  icon: Icons.photo_camera_outlined,
-                  title: 'Picture of the area',
-                  subtitle: 'Show the parking bay, entrance, or EV charger clearly.',
-                  requiredTag: 'Required',
-                  file: areaFile,
-                  uploading: _uploadingCategory == 'resource',
-                  onUpload: () => _pickAndUpload('resource'),
-                  onView: areaFile == null
-                      ? null
-                      : () => openPage<void>(context, FilePage(file: areaFile)),
-                  onRemove: areaFile == null
-                      ? null
-                      : () async {
-                          await c.api.command('remove_file', {
-                            'id': areaFile['id'],
-                          });
-                          c.changed();
-                        },
-                ),
-                const SizedBox(height: 10),
-                _UploadSlot(
-                  key: const ValueKey('upload-cnic-photo'),
-                  icon: Icons.credit_card_outlined,
-                  title: 'CNIC photo',
-                  subtitle: 'Front side of your valid CNIC (JPG, PNG, or PDF).',
-                  requiredTag: 'Required',
-                  file: cnicFile,
-                  uploading: _uploadingCategory == 'identity',
-                  onUpload: () => _pickAndUpload('identity'),
-                  onView: cnicFile == null
-                      ? null
-                      : () => openPage<void>(context, FilePage(file: cnicFile)),
-                  onRemove: cnicFile == null
-                      ? null
-                      : () async {
-                          await c.api.command('remove_file', {
-                            'id': cnicFile['id'],
-                          });
-                          c.changed();
-                        },
-                ),
-                const SizedBox(height: 10),
-                _UploadSlot(
-                  key: const ValueKey('upload-permission-doc'),
-                  icon: Icons.description_outlined,
-                  title: 'Ownership or permission proof',
-                  subtitle: 'Optional utility bill, lease, or written consent.',
-                  requiredTag: 'Optional',
-                  file: permissionFile,
-                  uploading: _uploadingCategory == 'permission',
-                  onUpload: () => _pickAndUpload('permission'),
-                  onView: permissionFile == null
-                      ? null
-                      : () => openPage<void>(
-                            context,
-                            FilePage(file: permissionFile),
-                          ),
-                  onRemove: permissionFile == null
-                      ? null
-                      : () async {
-                          await c.api.command('remove_file', {
-                            'id': permissionFile['id'],
-                          });
-                          c.changed();
-                        },
-                ),
-              ],
-            ),
-          ),
-
-          // Step 3: Consent & Liability Form
-          _SectionCard(
-            step: '3',
-            title: 'Consent & liability form',
-            subtitle: 'Required before submitting your provider request.',
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Container(
-                  padding: const EdgeInsets.all(14),
-                  decoration: BoxDecoration(
-                    color: colors.surfaceContainerHighest.withValues(alpha: 0.45),
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: accent.hairline),
-                  ),
-                  child: Text(
-                    '1. Ownership & Authority: I confirm I legally own or hold written permission to offer this parking or EV charging space.\n'
-                    '2. Safety & Electrical Compliance: I will keep the bay clear, well-lit, and ensure any charging equipment is safely wired and maintained.\n'
-                    '3. Liability & Conduct: I accept responsibility for accurate listing details, safe site access, and compliance with local regulations during confirmed bookings.\n'
-                    '4. Private Verification: I consent to Park N Charge administrators securely auditing my CNIC, phone number, and area photos for verification.',
-                    style: t.textTheme.bodySmall?.copyWith(
-                      color: colors.onSurfaceVariant,
-                      height: 1.45,
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 10),
-                CheckboxListTile(
-                  key: const ValueKey('provider-liability-checkbox'),
-                  contentPadding: EdgeInsets.zero,
-                  controlAffinity: ListTileControlAffinity.leading,
-                  activeColor: colors.primary,
-                  value: _liabilityAccepted,
-                  onChanged: (v) =>
-                      setState(() => _liabilityAccepted = v ?? false),
-                  title: Text(
-                    'I have read and accept the Provider Consent & Liability Form.',
-                    style: t.textTheme.bodyMedium?.copyWith(
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-
-          // Readiness checklist chips
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
+        // 3-segment green progress bar
+        Padding(
+          padding: const EdgeInsets.fromLTRB(18, 4, 18, 8),
+          child: Column(
             children: [
-              _CheckChip(label: 'Details & phone', done: detailsReady),
-              _CheckChip(label: 'Area photo', done: areaFile != null),
-              _CheckChip(label: 'CNIC photo', done: cnicFile != null),
-              _CheckChip(label: 'Liability form', done: _liabilityAccepted),
+              Row(
+                children: [
+                  Expanded(
+                    child: Container(
+                      height: 4,
+                      decoration: BoxDecoration(
+                        color: PncPalette.emerald,
+                        borderRadius: BorderRadius.circular(99),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Container(
+                      height: 4,
+                      decoration: BoxDecoration(
+                        color: detailsReady
+                            ? PncPalette.emerald
+                            : accent.controlTrack,
+                        borderRadius: BorderRadius.circular(99),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Container(
+                      height: 4,
+                      decoration: BoxDecoration(
+                        color: canSubmit
+                            ? PncPalette.emerald
+                            : accent.controlTrack,
+                        borderRadius: BorderRadius.circular(99),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 6),
+              Row(
+                children: [
+                  Text(
+                    'Step ${canSubmit ? 3 : detailsReady ? 2 : 1} of 3 · Private evidence',
+                    style: t.textTheme.labelSmall,
+                  ),
+                  const Spacer(),
+                  Text(
+                    'Encrypted storage',
+                    style: t.textTheme.labelSmall?.copyWith(
+                      color: dark
+                          ? PncPalette.emeraldBright
+                          : PncPalette.emeraldDeep,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ],
+              ),
             ],
           ),
-
-          // Save Draft + Submit Request
-          TaskButton(
-            key: const ValueKey('provider-save-draft'),
-            label: a.isEmpty ? 'Save draft' : 'Save changes',
-            outlined: true,
-            task: (id) async {
-              await _saveDraft(c, requestId: id);
-              c.tell('Provider draft saved.');
-            },
-          ),
-          FilledButton(
-            key: const ValueKey('provider-submit-request'),
-            style: FilledButton.styleFrom(
-              backgroundColor: accent.lime,
-              foregroundColor: accent.onLime,
-              disabledBackgroundColor: colors.surfaceContainerHighest,
-              disabledForegroundColor: colors.onSurfaceVariant,
+        ),
+        Expanded(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(18, 6, 18, 24),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+              if ('${a['feedback'] ?? ''}'.isNotEmpty) ...[
+                Info('Admin feedback: ${a['feedback']}', warning: true),
+                const SizedBox(height: 12),
+              ],
+              if (_inlineError != null) ...[
+                Info(_inlineError!, warning: true),
+                const SizedBox(height: 12),
+              ],
+              Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Text(
+                        'APPLICANT DETAILS',
+                        style: t.textTheme.labelSmall?.copyWith(
+                          letterSpacing: 0.8,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      TextField(
+                        key: const ValueKey('provider-legal-name'),
+                        controller: _legalName,
+                        onChanged: (_) => setState(() {}),
+                        decoration: const InputDecoration(
+                          labelText: 'Full legal name',
+                          hintText: 'e.g. Tariq Mahmood',
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      TextField(
+                        key: const ValueKey('provider-phone'),
+                        controller: _phone,
+                        keyboardType: TextInputType.phone,
+                        onChanged: (_) => setState(() {}),
+                        decoration: const InputDecoration(
+                          labelText: 'Phone number',
+                          hintText: '+92 300 1234567',
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      TextField(
+                        key: const ValueKey('provider-cnic'),
+                        controller: _cnic,
+                        onChanged: (_) => setState(() {}),
+                        decoration: const InputDecoration(
+                          labelText: 'CNIC number',
+                          hintText: '35202-1234567-1',
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      TextField(
+                        key: const ValueKey('provider-area-details'),
+                        controller: _areaDetails,
+                        minLines: 2,
+                        maxLines: 4,
+                        onChanged: (_) => setState(() {}),
+                        decoration: const InputDecoration(
+                          labelText: 'Parking / charger site & ownership proof',
+                          hintText:
+                              'Address, bays/charger specs, and ownership/NOC summary',
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(height: 16),
+              Row(
+                children: [
+                  Text(
+                    'Verification documents',
+                    style: t.textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                  const Spacer(),
+                  Text('JPG, PNG, PDF · Max 10 MB', style: t.textTheme.labelSmall),
+                ],
+              ),
+              const SizedBox(height: 10),
+              _DocUploadCard(
+                key: const ValueKey('upload-cnic-photo'),
+                title: 'Identity proof (CNIC)',
+                subtitle: cnicFile != null
+                    ? '${(whole(cnicFile['size_bytes']) / 1024).ceil()} KB · Uploaded'
+                    : 'Front & back of valid CNIC (Required)',
+                done: cnicFile != null,
+                donePill: 'Scanned ✓',
+                uploading: _uploadingCategory == 'identity',
+                onTap: () => _pickAndUpload('identity'),
+              ),
+              const SizedBox(height: 10),
+              _DocUploadCard(
+                key: const ValueKey('upload-permission-doc'),
+                title: 'Ownership / NOC permission',
+                subtitle: permissionFile != null
+                    ? '${(whole(permissionFile['size_bytes']) / 1024).ceil()} KB · Uploaded'
+                    : 'Property NOC, lease, or utility proof (Optional)',
+                done: permissionFile != null,
+                donePill: 'Scanned ✓',
+                uploading: _uploadingCategory == 'permission',
+                onTap: () => _pickAndUpload('permission'),
+              ),
+              const SizedBox(height: 10),
+              _DocUploadCard(
+                key: const ValueKey('upload-area-photo'),
+                title: 'Site & charger photos',
+                subtitle: areaFile != null
+                    ? '${(whole(areaFile['size_bytes']) / 1024).ceil()} KB · Uploaded'
+                    : 'Clear photo of parking bay / EV charger (Required)',
+                done: areaFile != null,
+                donePill: 'Ready ✓',
+                uploading: _uploadingCategory == 'resource',
+                onTap: () => _pickAndUpload('resource'),
+              ),
+              const SizedBox(height: 14),
+              Container(
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: dark
+                      ? PncPalette.emeraldSoftDark
+                      : PncPalette.emeraldSoftLight,
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(
+                    color: dark
+                        ? PncPalette.emeraldBorderDark
+                        : PncPalette.emeraldBorderLight,
+                  ),
+                ),
+                child: RichText(
+                  text: TextSpan(
+                    style: t.textTheme.bodySmall?.copyWith(
+                      color: dark
+                          ? PncPalette.darkTealOnTint
+                          : PncPalette.tealOnTint,
+                      height: 1.4,
+                    ),
+                    children: const [
+                      TextSpan(
+                        text: 'Private verification: ',
+                        style: TextStyle(fontWeight: FontWeight.w800),
+                      ),
+                      TextSpan(
+                        text:
+                            'Documents are visible only to authorised administrators and are never shown on your public profile.',
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(height: 10),
+              CheckboxListTile(
+                key: const ValueKey('provider-liability-checkbox'),
+                contentPadding: EdgeInsets.zero,
+                controlAffinity: ListTileControlAffinity.leading,
+                activeColor: PncPalette.emerald,
+                value: _liabilityAccepted,
+                onChanged: (v) =>
+                    setState(() => _liabilityAccepted = v ?? false),
+                title: Text(
+                  'I confirm ownership/permission and accept the Provider Consent & Liability Terms.',
+                  style: t.textTheme.bodySmall?.copyWith(
+                    fontWeight: FontWeight.w700,
+                    color: t.colorScheme.onSurface,
+                  ),
+                ),
+              ),
+            ],
             ),
+          ),
+        ),
+        ConsumerFooter(
+          child: FilledButton(
+            key: const ValueKey('provider-submit-request'),
             onPressed: canSubmit
                 ? () async {
                     setState(() => _inlineError = null);
@@ -1096,7 +1903,7 @@ class _ProviderOnboardingBodyState extends State<_ProviderOnboardingBody> {
                       final appId = await _saveDraft(c);
                       await c.api.command('submit_provider', {'id': appId});
                       await c.refresh();
-                      c.tell('Provider request submitted for review.');
+                      c.tell('Provider application submitted for admin review.');
                     } catch (e) {
                       if (mounted) {
                         setState(() => _inlineError = friendlyError(e));
@@ -1104,254 +1911,103 @@ class _ProviderOnboardingBodyState extends State<_ProviderOnboardingBody> {
                     }
                   }
                 : null,
-            child: const Text('Submit provider request'),
+            child: const Text('Submit provider application'),
           ),
-        ],
-
-        if (records(a['history']).isNotEmpty) ...[
-          Text('Application history', style: t.textTheme.titleMedium),
-          for (final h in records(a['history']))
-            Card(
-              child: ListTile(
-                title: Text(label(h['action'])),
-                subtitle: Text(
-                  '${object(h['detail'])['reason'] ?? ''}\n${dateTimeText(h['created_at'])}'
-                      .trim(),
-                ),
-              ),
-            ),
-        ],
+        ),
       ],
     );
   }
 }
 
-class _SectionCard extends StatelessWidget {
-  final String step;
+class _DocUploadCard extends StatelessWidget {
   final String title;
   final String subtitle;
-  final Widget child;
-  const _SectionCard({
-    required this.step,
-    required this.title,
-    required this.subtitle,
-    required this.child,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final t = Theme.of(context);
-    final colors = t.colorScheme;
-    final accent = PncAccentTheme.of(context);
-    return Material(
-      color: colors.surface,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(PncRadius.control),
-        side: BorderSide(color: accent.hairline),
-      ),
-      clipBehavior: Clip.antiAlias,
-      child: Padding(
-        padding: const EdgeInsets.all(18),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Row(
-              children: [
-                Container(
-                  width: 26,
-                  height: 26,
-                  alignment: Alignment.center,
-                  decoration: BoxDecoration(
-                    color: colors.primary.withValues(alpha: 0.16),
-                    shape: BoxShape.circle,
-                  ),
-                  child: Text(
-                    step,
-                    style: t.textTheme.labelMedium?.copyWith(
-                      color: colors.primary,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(title, style: t.textTheme.titleMedium),
-                      Text(
-                        subtitle,
-                        style: t.textTheme.bodySmall?.copyWith(
-                          color: colors.onSurfaceVariant,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 14),
-            child,
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _UploadSlot extends StatelessWidget {
-  final IconData icon;
-  final String title;
-  final String subtitle;
-  final String requiredTag;
-  final Json? file;
+  final bool done;
+  final String donePill;
   final bool uploading;
-  final VoidCallback onUpload;
-  final VoidCallback? onView;
-  final VoidCallback? onRemove;
+  final VoidCallback onTap;
 
-  const _UploadSlot({
+  const _DocUploadCard({
     super.key,
-    required this.icon,
     required this.title,
     required this.subtitle,
-    required this.requiredTag,
-    required this.file,
+    required this.done,
+    required this.donePill,
     required this.uploading,
-    required this.onUpload,
-    this.onView,
-    this.onRemove,
+    required this.onTap,
   });
 
   @override
   Widget build(BuildContext context) {
     final t = Theme.of(context);
-    final colors = t.colorScheme;
     final accent = PncAccentTheme.of(context);
-    final uploaded = file != null;
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: uploaded
-            ? colors.primary.withValues(alpha: 0.08)
-            : colors.surfaceContainerHighest.withValues(alpha: 0.35),
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(
-          color: uploaded ? colors.primary.withValues(alpha: 0.5) : accent.hairline,
+    final dark = t.brightness == Brightness.dark;
+    return Material(
+      color: done
+          ? (dark ? PncPalette.emeraldSoftDark : const Color(0xFFF2FCF6))
+          : t.colorScheme.surface,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: BorderSide(
+          color: done
+              ? (dark
+                  ? PncPalette.emeraldBorderDark
+                  : PncPalette.emeraldBorderLight)
+              : accent.hairline,
         ),
       ),
-      child: Row(
-        children: [
-          Icon(
-            uploaded ? Icons.check_circle_rounded : icon,
-            color: uploaded ? colors.primary : colors.onSurfaceVariant,
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
+      child: InkWell(
+        borderRadius: BorderRadius.circular(16),
+        onTap: uploading ? null : onTap,
+        child: Padding(
+          padding: const EdgeInsets.all(14),
+          child: Row(
+            children: [
+              Container(
+                width: 38,
+                height: 38,
+                decoration: BoxDecoration(
+                  color: done
+                      ? PncPalette.emerald.withValues(alpha: 0.2)
+                      : accent.groupedSurface,
+                  borderRadius: BorderRadius.circular(11),
+                ),
+                alignment: Alignment.center,
+                child: uploading
+                    ? const CupertinoActivityIndicator(radius: 9)
+                    : Icon(
+                        done
+                            ? Icons.check_rounded
+                            : Icons.upload_file_outlined,
+                        color: done
+                            ? PncPalette.emeraldBright
+                            : t.colorScheme.onSurfaceVariant,
+                        size: 20,
+                      ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Flexible(
-                      child: Text(
-                        title,
-                        style: t.textTheme.titleSmall,
-                      ),
-                    ),
-                    const SizedBox(width: 6),
                     Text(
-                      requiredTag,
-                      style: t.textTheme.labelSmall?.copyWith(
-                        color: requiredTag == 'Required'
-                            ? colors.primary
-                            : colors.onSurfaceVariant,
+                      title,
+                      style: t.textTheme.titleSmall?.copyWith(
+                        fontWeight: FontWeight.w800,
                       ),
                     ),
+                    Text(subtitle, style: t.textTheme.labelSmall),
                   ],
                 ),
-                const SizedBox(height: 2),
-                Text(
-                  uploaded
-                      ? '${(whole(file!['size_bytes']) / 1024).ceil()} KB · Uploaded'
-                      : subtitle,
-                  style: t.textTheme.bodySmall?.copyWith(
-                    color: colors.onSurfaceVariant,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(width: 8),
-          if (uploading)
-            const SizedBox(
-              width: 22,
-              height: 22,
-              child: CircularProgressIndicator(strokeWidth: 2),
-            )
-          else if (uploaded) ...[
-            IconButton(
-              tooltip: 'Preview file',
-              icon: const Icon(Icons.visibility_outlined, size: 20),
-              onPressed: onView,
-            ),
-            IconButton(
-              tooltip: 'Remove file',
-              icon: const Icon(Icons.delete_outline, size: 20),
-              onPressed: onRemove,
-            ),
-          ] else
-            OutlinedButton(
-              onPressed: onUpload,
-              style: OutlinedButton.styleFrom(
-                minimumSize: const Size(0, 38),
-                padding: const EdgeInsets.symmetric(horizontal: 14),
               ),
-              child: const Text('Upload'),
-            ),
-        ],
-      ),
-    );
-  }
-}
-
-class _CheckChip extends StatelessWidget {
-  final String label;
-  final bool done;
-  const _CheckChip({required this.label, required this.done});
-
-  @override
-  Widget build(BuildContext context) {
-    final t = Theme.of(context);
-    final colors = t.colorScheme;
-    final accent = PncAccentTheme.of(context);
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-      decoration: BoxDecoration(
-        color: done
-            ? colors.primary.withValues(alpha: 0.14)
-            : colors.surface,
-        borderRadius: BorderRadius.circular(999),
-        border: Border.all(
-          color: done ? colors.primary : accent.hairline,
+              const SizedBox(width: 8),
+              PncBadgePill(
+                done ? donePill : 'Upload',
+                tone: done ? PncTone.green : PncTone.neutral,
+              ),
+            ],
+          ),
         ),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(
-            done ? Icons.check_circle_rounded : Icons.radio_button_unchecked,
-            size: 15,
-            color: done ? colors.primary : colors.onSurfaceVariant,
-          ),
-          const SizedBox(width: 6),
-          Text(
-            label,
-            style: t.textTheme.labelSmall?.copyWith(
-              color: done ? colors.primary : colors.onSurfaceVariant,
-            ),
-          ),
-        ],
       ),
     );
   }
@@ -1361,18 +2017,25 @@ class MyReportsPage extends StatelessWidget {
   const MyReportsPage({super.key});
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('My reports')),
+    appBar: AppBar(title: const Text('Help & reports')),
     body: PagedRecords(
       action: 'cases',
       emptyTitle: 'No reports yet',
-      empty: 'Reports you submit from a booking, listing, review or payment will appear here.',
+      empty:
+          'Issues you report from a booking, listing, chat, review, or payment appear here (FR-56).',
       emptyIcon: Icons.support_agent,
       tile: (context, r) => Card(
         child: ListTile(
-          title: Text('${r['category']}'),
+          title: Text(
+            '${r['category']}',
+            style: Theme.of(context).textTheme.titleSmall?.copyWith(
+              fontWeight: FontWeight.w700,
+            ),
+          ),
           subtitle: Text(
             '${stateText('${r['status']}')} · ${dateTimeText(r['created_at'])}',
           ),
+          trailing: const Icon(Icons.chevron_right_rounded, size: 18),
           onTap: () => openPage<void>(context, ReportDetail(id: '${r['id']}')),
         ),
       ),

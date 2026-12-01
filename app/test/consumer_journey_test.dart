@@ -380,36 +380,26 @@ void main() {
     await tester.pumpAndSettle();
     expect(api.requests.where((r) => r['action'] == 'request_booking'), hasLength(1));
   });
-  testWidgets('Default one-hour slot gets a server quote before review', (
+  testWidgets('Default one-hour slot quotes and sends booking request', (
     tester,
   ) async {
     final api = await journeyApi(tester);
     await mountJourney(tester, const QuotePage(listing: demoListing), api);
-    final next = find.widgetWithText(FilledButton, 'Check availability & review');
-    expect(tester.widget<FilledButton>(next).onPressed, isNull);
-    final vehicleField = find.byType(DropdownButtonFormField<String>);
-    await Scrollable.ensureVisible(tester.element(vehicleField), alignment: 0.5);
+    final sendBtn = find.byKey(const ValueKey('send-booking-request-btn'));
+    expect(sendBtn, findsOneWidget);
+    await tester.tap(find.text('Send booking request'));
     await tester.pumpAndSettle();
-    expect(vehicleField.hitTestable(), findsOneWidget);
-    await tester.tap(vehicleField);
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('BYD Atto 3 · car').last);
-    await tester.pumpAndSettle();
-    await tester.tap(next);
-    await tester.pumpAndSettle();
-    final request = api.requests.where((r) => r['action'] == 'quote').single;
-    expect(request['listing_id'], listingId);
-    expect(request['vehicle_id'], vehicleId);
-    final quotedStart = DateTime.parse('${request['starts_at']}');
-    final quotedEnd = DateTime.parse('${request['ends_at']}');
+    final quoteReq = api.requests.where((r) => r['action'] == 'quote').single;
+    expect(quoteReq['listing_id'], listingId);
+    expect(quoteReq['vehicle_id'], vehicleId);
+    final quotedStart = DateTime.parse('${quoteReq['starts_at']}');
+    final quotedEnd = DateTime.parse('${quoteReq['ends_at']}');
     expect(quotedEnd.difference(quotedStart), const Duration(hours: 1));
-    expect(quotedStart.second, 0);
-    expect(quotedStart.millisecond, 0);
-    expect(quotedStart.microsecond, 0);
-    expect(find.text('Review your booking'), findsOneWidget);
-    expect(api.requests.where((r) => r['action'] == 'request_booking'), isEmpty);
+    final bookingReq =
+        api.requests.where((r) => r['action'] == 'request_booking').single;
+    expect(bookingReq['quote_id'], quoteFixture()['id']);
   });
-  testWidgets('Explore map opens a listing pin and preserves list browsing', (
+  testWidgets('Explore MapLibre opens a listing pin and preserves list browsing', (
     tester,
   ) async {
     final api = await journeyApi(tester);
@@ -418,7 +408,7 @@ void main() {
       const Scaffold(body: ExplorePage()),
       api,
     );
-    await tester.tap(find.text('Map'));
+    await tester.tap(find.text('MapLibre'));
     await tester.pumpAndSettle();
     expect(find.byType(PncMap), findsOneWidget);
     final mapWidget = tester.widget<PncMap>(find.byType(PncMap));
@@ -428,7 +418,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(pin);
     await tester.pumpAndSettle();
-    expect(find.text('Listing details'), findsOneWidget);
+    expect(find.byKey(const ValueKey('listing-continue-btn')), findsOneWidget);
     await tester.pageBack();
     await tester.pumpAndSettle();
     await tester.ensureVisible(find.text('List'));

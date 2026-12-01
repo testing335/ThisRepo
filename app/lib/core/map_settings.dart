@@ -15,8 +15,18 @@ abstract final class MapSettings {
     defaultValue: 'https://routing.openstreetmap.de/routed-car/route/v1/driving',
   );
   static const userAgent = 'ParkNCharge/1.0 (pk.parkncharge.app)';
-  static const mapAttribution = '© OpenStreetMap contributors';
-  static const osmTileUrl = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
+  static const mapAttribution = 'MapLibre · OpenFreeMap · © OSM';
+
+  /// Free, zero-key MapLibre GL vector tile styles hosted by OpenFreeMap.
+  static const mapLibreLightStyleUrl =
+      'https://tiles.openfreemap.org/styles/positron';
+  static const mapLibreDarkStyleUrl =
+      'https://tiles.openfreemap.org/styles/dark';
+  static const mapLibreLibertyStyleUrl =
+      'https://tiles.openfreemap.org/styles/liberty';
+
+  static String styleUrlForBrightness(bool dark) =>
+      dark ? mapLibreDarkStyleUrl : mapLibreLightStyleUrl;
 
   static String get activeGoogleMapsKey {
     if (kIsWeb) {
@@ -101,56 +111,4 @@ abstract final class MapSettings {
         'lon': point.longitude.toStringAsFixed(6),
         'format': 'jsonv2',
       });
-
-  /// Crisp Blue & White Google Map style for light mode.
-  static const String googleMapStyleLight = '''
-[
-  {"elementType":"geometry","stylers":[{"color":"#f2f6fc"}]},
-  {"elementType":"labels.icon","stylers":[{"visibility":"off"}]},
-  {"elementType":"labels.text.fill","stylers":[{"color":"#3d5270"}]},
-  {"elementType":"labels.text.stroke","stylers":[{"color":"#ffffff"},{"weight":2}]},
-  {"featureType":"administrative.neighborhood","elementType":"labels.text.fill","stylers":[{"color":"#0b5ed7"}]},
-  {"featureType":"landscape.natural","elementType":"geometry","stylers":[{"color":"#e8f0fa"}]},
-  {"featureType":"poi","stylers":[{"visibility":"off"}]},
-  {"featureType":"poi.park","stylers":[{"visibility":"on"}]},
-  {"featureType":"poi.park","elementType":"geometry","stylers":[{"color":"#dcebf9"}]},
-  {"featureType":"poi.park","elementType":"labels.text.fill","stylers":[{"color":"#285c94"}]},
-  {"featureType":"road","elementType":"geometry","stylers":[{"color":"#ffffff"}]},
-  {"featureType":"road","elementType":"geometry.stroke","stylers":[{"color":"#d8e4f2"}]},
-  {"featureType":"road.arterial","elementType":"geometry","stylers":[{"color":"#ffffff"}]},
-  {"featureType":"road.highway","elementType":"geometry","stylers":[{"color":"#e6effc"}]},
-  {"featureType":"road.highway","elementType":"geometry.stroke","stylers":[{"color":"#c2d6f2"}]},
-  {"featureType":"road.local","elementType":"labels.text.fill","stylers":[{"color":"#5c7291"}]},
-  {"featureType":"transit","stylers":[{"visibility":"simplified"}]},
-  {"featureType":"water","elementType":"geometry","stylers":[{"color":"#bfd9f8"}]},
-  {"featureType":"water","elementType":"labels.text.fill","stylers":[{"color":"#25589c"}]}
-]
-''';
-
-  /// Sleek Black & Blue dark Google Map style (default dark theme).
-  static const String googleMapStyleDark = '''
-[
-  {"elementType":"geometry","stylers":[{"color":"#070c16"}]},
-  {"elementType":"labels.icon","stylers":[{"visibility":"off"}]},
-  {"elementType":"labels.text.fill","stylers":[{"color":"#7f99bd"}]},
-  {"elementType":"labels.text.stroke","stylers":[{"color":"#05080f"},{"weight":2}]},
-  {"featureType":"administrative.locality","elementType":"labels.text.fill","stylers":[{"color":"#cfe2ff"}]},
-  {"featureType":"administrative.neighborhood","elementType":"labels.text.fill","stylers":[{"color":"#4da3ff"}]},
-  {"featureType":"landscape.man_made","elementType":"geometry","stylers":[{"color":"#0b1322"}]},
-  {"featureType":"poi","stylers":[{"visibility":"off"}]},
-  {"featureType":"poi.park","stylers":[{"visibility":"on"}]},
-  {"featureType":"poi.park","elementType":"geometry","stylers":[{"color":"#0c1c33"}]},
-  {"featureType":"poi.park","elementType":"labels.text.fill","stylers":[{"color":"#4c7bb8"}]},
-  {"featureType":"road","elementType":"geometry","stylers":[{"color":"#111e33"}]},
-  {"featureType":"road","elementType":"geometry.stroke","stylers":[{"color":"#08101d"}]},
-  {"featureType":"road.arterial","elementType":"geometry","stylers":[{"color":"#172a47"}]},
-  {"featureType":"road.arterial","elementType":"geometry.stroke","stylers":[{"color":"#0b1629"}]},
-  {"featureType":"road.highway","elementType":"geometry","stylers":[{"color":"#1f3961"}]},
-  {"featureType":"road.highway","elementType":"geometry.stroke","stylers":[{"color":"#0e1f38"}]},
-  {"featureType":"road.local","elementType":"labels.text.fill","stylers":[{"color":"#657fa3"}]},
-  {"featureType":"transit","stylers":[{"visibility":"simplified"}]},
-  {"featureType":"water","elementType":"geometry","stylers":[{"color":"#06152b"}]},
-  {"featureType":"water","elementType":"labels.text.fill","stylers":[{"color":"#3b78bd"}]}
-]
-''';
 }
