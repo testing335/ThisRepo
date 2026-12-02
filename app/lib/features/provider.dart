@@ -42,6 +42,7 @@ class _ProviderDashboardState extends State<ProviderDashboard> {
         }),
         c.api.read('provider_listings', {'limit': 20, 'offset': 0}),
         c.api.read('earnings', {'limit': 10, 'offset': 0}),
+        c.api.read('provider_dashboard').catchError((_) => const <String, dynamic>{}),
       ]);
     }
   }
@@ -195,29 +196,56 @@ class _ProviderDashboardState extends State<ProviderDashboard> {
                 }
 
                 final allBookings = records(state.data?[0]);
-                final pending =
-                    allBookings.where((b) => b['status'] == 'pending').toList();
-                final activeCount = allBookings
-                    .where(
-                      (b) => [
-                        'confirmed',
-                        'checked_in',
-                        'in_progress',
-                        'completion_pending',
-                      ].contains(b['status']),
-                    )
-                    .length;
+                final nowUtc = DateTime.now().toUtc();
+                final pending = allBookings.where((b) {
+                  if (b['status'] != 'pending') return false;
+                  final exp = DateTime.tryParse('${b['expires_at'] ?? ''}');
+                  return exp == null || exp.isAfter(nowUtc);
+                }).toList();
                 final listings = records(state.data?[1]);
                 final earnings = object(state.data?[2]);
+                final dash = object(state.data != null && state.data!.length > 3
+                    ? state.data![3]
+                    : null);
+                final hasDashCounts = dash.containsKey('pending');
+                final pendingCount =
+                    hasDashCounts ? whole(dash['pending']) : pending.length;
+                final activeCount = hasDashCounts
+                    ? whole(dash['confirmed']) +
+                        whole(dash['checked_in']) +
+                        whole(dash['in_progress']) +
+                        whole(dash['completion_pending'])
+                    : allBookings
+                        .where(
+                          (b) => [
+                            'confirmed',
+                            'checked_in',
+                            'in_progress',
+                            'completion_pending',
+                          ].contains(b['status']),
+                        )
+                        .length;
+                final suspended =
+                    c.providerSuspended || dash['suspended'] == true;
                 final latestPending = pending.isNotEmpty ? pending.first : null;
+                final confirmedMinor = earnings.containsKey('confirmed_by_both_minor')
+                    ? earnings['confirmed_by_both_minor']
+                    : earnings['net_minor'];
 
                 return RefreshIndicator(
                   onRefresh: () async => c.changed(),
                   child: ListView(
                     padding: const EdgeInsets.fromLTRB(18, 10, 18, 28),
                     children: [
+                      if (suspended) ...[
+                        const Info(
+                          'Provider privileges are currently suspended. New listings and approvals are disabled; you retain read-only access to existing reservations and direct payment history.',
+                          warning: true,
+                        ),
+                        const SizedBox(height: 12),
+                      ],
                       Text(
-                        'Verified Provider · $city',
+                        '${suspended ? 'Suspended Provider' : 'Verified Provider'} · $city',
                         style: t.textTheme.bodySmall,
                       ),
                       const SizedBox(height: 3),
@@ -228,16 +256,16 @@ class _ProviderDashboardState extends State<ProviderDashboard> {
                         ),
                       ),
                       const SizedBox(height: 16),
-                      // 3 KPI Stat Cards (Provider PDF Page 3)
+                      // 3 KPI Stat Cards (server aggregate counts #22)
                       Row(
                         children: [
                           Expanded(
                             child: _KpiStatCard(
                               title: 'Pending',
-                              value: '${pending.length}',
-                              subtitle: pending.isEmpty ? 'all clear' : 'action due',
-                              highlightBorder: pending.isNotEmpty,
-                              valueColor: pending.isNotEmpty
+                              value: '$pendingCount',
+                              subtitle: pendingCount == 0 ? 'all clear' : 'action due',
+                              highlightBorder: pendingCount > 0,
+                              valueColor: pendingCount > 0
                                   ? PncPalette.chargingLime
                                   : null,
                             ),
@@ -253,9 +281,9 @@ class _ProviderDashboardState extends State<ProviderDashboard> {
                           const SizedBox(width: 10),
                           Expanded(
                             child: _KpiStatCard(
-                              title: 'Net',
-                              value: _compactPkr(earnings['net_minor']),
-                              subtitle: 'verified',
+                              title: 'Confirmed',
+                              value: _compactPkr(confirmedMinor),
+                              subtitle: 'by both',
                               valueColor: dark
                                   ? PncPalette.emeraldBright
                                   : PncPalette.emeraldDeep,
@@ -1731,101 +1759,168 @@ class _ResourcePageState extends State<ResourcePage> {
                       ),
                       const SizedBox(height: 16),
                       Text(
-                        "RESOURCE SLOTS (${bookingDate(selectedDate.toIso8601String()).toUpperCase()})",
+                        "SCHEDULE & BLACKOUTS (${bookingDate(selectedDate.toIso8601String()).toUpperCase()})",
                         style: t.textTheme.labelSmall?.copyWith(
                           letterSpacing: 0.7,
                           fontWeight: FontWeight.w700,
                         ),
                       ),
                       const SizedBox(height: 10),
-                      for (final b in blackouts) ...[
-                        Container(
-                          margin: const EdgeInsets.only(bottom: 10),
-                          padding: const EdgeInsets.all(14),
-                          decoration: BoxDecoration(
-                            color: dark
-                                ? PncPalette.darkRedSoft
-                                : PncPalette.redSoft,
-                            borderRadius: BorderRadius.circular(16),
-                            border: Border.all(
-                              color: dark
-                                  ? PncPalette.darkRedBorder
-                                  : PncPalette.redBorder,
+                      // Filter blackouts to ONLY those overlapping the selected Karachi date (#14).
+                      ...() {
+                        final pktDay = selectedDate.toUtc().add(const Duration(hours: 5));
+                        final dayStartUtc = DateTime.utc(pktDay.year, pktDay.month, pktDay.day)
+                            .subtract(const Duration(hours: 5));
+                        final dayEndUtc = dayStartUtc.add(const Duration(days: 1));
+                        final dayBlackouts = blackouts.where((b) {
+                          final bs = DateTime.tryParse('${b['starts_at'] ?? ''}')?.toUtc();
+                          final be = DateTime.tryParse('${b['ends_at'] ?? ''}')?.toUtc();
+                          if (bs == null || be == null) return false;
+                          return bs.isBefore(dayEndUtc) && be.isAfter(dayStartUtc);
+                        }).toList();
+                        final dow = pktDay.weekday % 7; // 0=Sun..6=Sat (matches SQL)
+                        final dayOpening = records(r['opening'])
+                            .where((o) => whole(o['weekday']) == dow)
+                            .toList()
+                          ..sort((a, b) =>
+                              whole(a['start_minute']).compareTo(whole(b['start_minute'])));
+                        return <Widget>[
+                          for (final b in dayBlackouts)
+                            Container(
+                              margin: const EdgeInsets.only(bottom: 10),
+                              padding: const EdgeInsets.all(14),
+                              decoration: BoxDecoration(
+                                color: dark
+                                    ? PncPalette.darkRedSoft
+                                    : PncPalette.redSoft,
+                                borderRadius: BorderRadius.circular(16),
+                                border: Border.all(
+                                  color: dark
+                                      ? PncPalette.darkRedBorder
+                                      : PncPalette.redBorder,
+                                ),
+                              ),
+                              child: Row(
+                                children: [
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          '${bookingClock(b['starts_at'])} – ${bookingClock(b['ends_at'])} PKT',
+                                          style: t.textTheme.titleSmall
+                                              ?.copyWith(
+                                            fontWeight: FontWeight.w800,
+                                          ),
+                                        ),
+                                        Text(
+                                          'Blackout · ${b['reason']}',
+                                          style:
+                                              t.textTheme.bodySmall?.copyWith(
+                                            color: dark
+                                                ? PncPalette.darkRedInk
+                                                : PncPalette.redInk,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  const PncBadgePill(
+                                    'Blocked',
+                                    tone: PncTone.red,
+                                  ),
+                                  IconButton(
+                                    tooltip: 'Remove blackout',
+                                    icon: const Icon(
+                                      Icons.close_rounded,
+                                      size: 18,
+                                    ),
+                                    onPressed: () => runCommand(
+                                      context,
+                                      'remove_blackout',
+                                      {'id': b['id']},
+                                    ),
+                                  ),
+                                ],
+                              ),
                             ),
-                          ),
-                          child: Row(
-                            children: [
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
+                          if (dayOpening.isEmpty)
+                            Card(
+                              margin: const EdgeInsets.only(bottom: 10),
+                              child: Padding(
+                                padding: const EdgeInsets.all(14),
+                                child: Row(
                                   children: [
-                                    Text(
-                                      '${bookingClock(b['starts_at'])} – ${bookingClock(b['ends_at'])} PKT',
-                                      style: t.textTheme.titleSmall?.copyWith(
-                                        fontWeight: FontWeight.w800,
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Text(
+                                            'Closed on ${weekdays[dow]}',
+                                            style: t.textTheme.titleSmall
+                                                ?.copyWith(
+                                              fontWeight: FontWeight.w800,
+                                            ),
+                                          ),
+                                          Text(
+                                            'No opening hours configured for this weekday.',
+                                            style: t.textTheme.bodySmall,
+                                          ),
+                                        ],
                                       ),
                                     ),
-                                    Text(
-                                      'Blackout · ${b['reason']}',
-                                      style: t.textTheme.bodySmall?.copyWith(
-                                        color: dark
-                                            ? PncPalette.darkRedInk
-                                            : PncPalette.redInk,
-                                      ),
+                                    const PncBadgePill(
+                                      'Closed',
+                                      tone: PncTone.neutral,
                                     ),
                                   ],
                                 ),
                               ),
-                              const PncBadgePill('Blocked', tone: PncTone.red),
-                              IconButton(
-                                tooltip: 'Remove blackout',
-                                icon: const Icon(Icons.close_rounded, size: 18),
-                                onPressed: () => runCommand(
-                                  context,
-                                  'remove_blackout',
-                                  {'id': b['id']},
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                      // Show sample open slots based on configured weekly schedule
-                      for (final hour in const [14, 15, 16, 17, 18]) ...[
-                        Card(
-                          margin: const EdgeInsets.only(bottom: 10),
-                          child: Padding(
-                            padding: const EdgeInsets.all(14),
-                            child: Row(
-                              children: [
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
+                            )
+                          else
+                            for (final slot in dayOpening)
+                              Card(
+                                margin: const EdgeInsets.only(bottom: 10),
+                                child: Padding(
+                                  padding: const EdgeInsets.all(14),
+                                  child: Row(
                                     children: [
-                                      Text(
-                                        '${hour > 12 ? hour - 12 : hour}:00 PM – ${hour + 1 > 12 ? hour - 11 : hour + 1}:00 PM PKT',
-                                        style: t.textTheme.titleSmall?.copyWith(
-                                          fontWeight: FontWeight.w800,
+                                      Expanded(
+                                        child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                            Text(
+                                              '${minuteText(slot['start_minute'])} – ${minuteText(slot['end_minute'])} PKT',
+                                              style: t.textTheme.titleSmall
+                                                  ?.copyWith(
+                                                fontWeight: FontWeight.w800,
+                                              ),
+                                            ),
+                                            Text(
+                                              'Scheduled opening · Pooled capacity ${r['capacity']}',
+                                              style: t.textTheme.bodySmall
+                                                  ?.copyWith(
+                                                color: dark
+                                                    ? PncPalette.emeraldBright
+                                                    : PncPalette.emeraldDeep,
+                                              ),
+                                            ),
+                                          ],
                                         ),
                                       ),
-                                      Text(
-                                        'Open for booking · ${r['capacity']} capacity',
-                                        style: t.textTheme.bodySmall?.copyWith(
-                                          color: dark
-                                              ? PncPalette.emeraldBright
-                                              : PncPalette.emeraldDeep,
-                                        ),
+                                      const PncBadgePill(
+                                        'Scheduled',
+                                        tone: PncTone.green,
                                       ),
                                     ],
                                   ),
                                 ),
-                                const PncBadgePill('Open', tone: PncTone.green),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ],
+                              ),
+                        ];
+                      }(),
                       const SizedBox(height: 6),
                       Text(
                         'Already-reserved slots cannot be overwritten by new blackouts (FR-18).',
@@ -1882,10 +1977,8 @@ class _ResourcePageState extends State<ResourcePage> {
 }
 
 /// Provider PDF Page 9 — Earnings & settlement:
-/// - Dark hero ledger card (Net verified earnings, Settled via gateway pill,
-///   Gross collected, Platform fees in red)
-/// - LATEST BOOKING RECEIPT cards with Paid ✓ pill, Gross, Platform fee, Net earning
-/// - Gateway settlement cards with Queued / Settled pill
+/// Provider direct-payment & confirmation history (#29, #33, #65).
+/// Never claims gateway settlement or queued bank payouts.
 class EarningsPage extends StatefulWidget {
   const EarningsPage({super.key});
   @override
@@ -1894,6 +1987,13 @@ class EarningsPage extends StatefulWidget {
 
 class _EarningsPageState extends State<EarningsPage> {
   int page = 0;
+
+  PncTone _toneFor(String status) => switch (status) {
+    'confirmed_by_both' => PncTone.green,
+    'disagreement' || 'both_report_unpaid' => PncTone.red,
+    _ => PncTone.amber,
+  };
+
   @override
   Widget build(BuildContext context) {
     final t = Theme.of(context);
@@ -1905,24 +2005,34 @@ class _EarningsPageState extends State<EarningsPage> {
       data: {'limit': 20, 'offset': page * 20},
       builder: (context, value) {
         final e = object(value);
-        final entries = records(e['entries']);
-        final settlements = records(e['settlements']);
+        final directPayments = records(e['direct_payments']);
+        final confirmedMinor = e.containsKey('confirmed_by_both_minor')
+            ? e['confirmed_by_both_minor']
+            : e['net_minor'];
+        final agreedMinor = e.containsKey('agreed_total_minor')
+            ? e['agreed_total_minor']
+            : e['gross_minor'];
+        final awaitingMinor = e.containsKey('awaiting_confirmation_minor')
+            ? e['awaiting_confirmation_minor']
+            : 0;
+        final disagreements = whole(e['disagreement_count']);
+        final totalRows = whole(e['direct_payments_total']);
 
         return ListView(
           padding: const EdgeInsets.fromLTRB(18, 14, 18, 28),
           children: [
             Text(
-              'Earnings & settlement',
+              'Direct payment history',
               style: t.textTheme.headlineSmall?.copyWith(
                 fontWeight: FontWeight.w800,
               ),
             ),
             Text(
-              'Verified ledger · Policy fee deduction (FR-41, FR-42)',
+              'Agreed booking amounts & independent participant confirmations (FR-42, FR-43)',
               style: t.textTheme.bodySmall,
             ),
             const SizedBox(height: 16),
-            // Dark Hero Ledger Card (Provider PDF Page 9)
+            // Dark Hero Summary Card — NO gateway settlement or payout claims (#29)
             Container(
               padding: const EdgeInsets.all(18),
               decoration: BoxDecoration(
@@ -1937,19 +2047,19 @@ class _EarningsPageState extends State<EarningsPage> {
                     children: [
                       const Expanded(
                         child: Text(
-                          'Net verified earnings',
+                          'Payment confirmed by both',
                           style: TextStyle(color: Colors.white70, fontSize: 13),
                         ),
                       ),
                       const PncBadgePill(
-                        'Settled via gateway',
+                        'Direct payment',
                         tone: PncTone.green,
                       ),
                     ],
                   ),
                   const SizedBox(height: 10),
                   Text(
-                    pkrExact(e['net_minor']),
+                    pkrExact(confirmedMinor),
                     style: const TextStyle(
                       color: Colors.white,
                       fontSize: 32,
@@ -1967,7 +2077,7 @@ class _EarningsPageState extends State<EarningsPage> {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             const Text(
-                              'Gross collected',
+                              'Agreed completed total',
                               style: TextStyle(
                                 color: Colors.white60,
                                 fontSize: 12,
@@ -1975,7 +2085,7 @@ class _EarningsPageState extends State<EarningsPage> {
                             ),
                             const SizedBox(height: 3),
                             Text(
-                              pkrExact(e['gross_minor']),
+                              pkrExact(agreedMinor),
                               style: const TextStyle(
                                 color: Colors.white,
                                 fontSize: 15,
@@ -1990,7 +2100,7 @@ class _EarningsPageState extends State<EarningsPage> {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             const Text(
-                              'Platform fees',
+                              'Awaiting mutual confirm',
                               style: TextStyle(
                                 color: Colors.white60,
                                 fontSize: 12,
@@ -1998,9 +2108,9 @@ class _EarningsPageState extends State<EarningsPage> {
                             ),
                             const SizedBox(height: 3),
                             Text(
-                              '− ${pkrExact(e['fee_minor'])}',
+                              pkrExact(awaitingMinor),
                               style: const TextStyle(
-                                color: PncPalette.darkRedInk,
+                                color: PncPalette.darkAmberInk,
                                 fontSize: 15,
                                 fontWeight: FontWeight.w800,
                               ),
@@ -2010,158 +2120,155 @@ class _EarningsPageState extends State<EarningsPage> {
                       ),
                     ],
                   ),
+                  if (disagreements > 0) ...[
+                    const SizedBox(height: 10),
+                    Text(
+                      '$disagreements payment ${disagreements == 1 ? 'report disagrees' : 'reports disagree'} — open the booking to review.',
+                      style: const TextStyle(
+                        color: PncPalette.darkRedInk,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ],
                 ],
               ),
             ),
             const SizedBox(height: 18),
             Text(
-              'VERIFIED BOOKING RECEIPTS',
+              'COMPLETED BOOKING PAYMENT CONFIRMATIONS',
               style: t.textTheme.labelSmall?.copyWith(
                 letterSpacing: 0.8,
                 fontWeight: FontWeight.w700,
               ),
             ),
             const SizedBox(height: 10),
-            if (entries.isEmpty)
+            if (directPayments.isEmpty)
               const EmptyState(
-                title: 'No verified earnings yet',
+                title: 'No completed bookings yet',
                 message:
-                    'Your net earnings appear here once a completed booking receives a verified gateway payment.',
+                    'Once a booking is completed, consumers pay you directly and both of you confirm payment independently here.',
                 icon: Icons.account_balance_wallet_outlined,
               )
             else
-              for (final p in entries) ...[
-                Card(
-                  child: Padding(
-                    padding: const EdgeInsets.all(16),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Row(
+              for (final p in directPayments) ...[
+                () {
+                  final status = directPaymentStatusOf(p);
+                  final consumerStr = p['consumer_confirmed'] == true
+                      ? 'Paid ✓'
+                      : p['consumer_confirmed'] == false
+                          ? 'Unpaid'
+                          : 'No response';
+                  final providerStr = p['provider_confirmed'] == true
+                      ? 'Received ✓'
+                      : p['provider_confirmed'] == false
+                          ? 'Not received'
+                          : 'No response';
+                  return Card(
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(18),
+                      onTap: p['booking_id'] != null
+                          ? () => openPage<void>(
+                                context,
+                                BookingPage(id: '${p['booking_id']}'),
+                              )
+                          : null,
+                      child: Padding(
+                        padding: const EdgeInsets.all(16),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    'Booking ${bookingCode(p['booking_id'])}',
-                                    style: t.textTheme.titleSmall?.copyWith(
-                                      fontWeight: FontWeight.w800,
-                                    ),
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        '${p['listing_title'] ?? 'Booking ${bookingCode(p['booking_id'])}'}',
+                                        style: t.textTheme.titleSmall?.copyWith(
+                                          fontWeight: FontWeight.w800,
+                                        ),
+                                      ),
+                                      Text(
+                                        '${bookingCode(p['booking_id'])} · ${shortDisplayName('${p['consumer_name'] ?? 'Consumer'}')}',
+                                        style: t.textTheme.labelSmall,
+                                      ),
+                                    ],
                                   ),
-                                  Text(
-                                    '${label(p['payment_provider'] ?? 'Gateway')} Verified · ${p['payment_reference'] ?? ''}',
-                                    style: t.textTheme.labelSmall,
-                                  ),
-                                ],
-                              ),
-                            ),
-                            PncBadgePill(
-                              p['reversed'] == true ? 'Reversed' : 'Paid ✓',
-                              tone: p['reversed'] == true
-                                  ? PncTone.red
-                                  : PncTone.green,
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 12),
-                        _LedgerLine(
-                          'Gross service amount',
-                          pkrExact(p['gross_minor']),
-                        ),
-                        const SizedBox(height: 6),
-                        _LedgerLine(
-                          'Platform fee',
-                          '− ${pkrExact(p['fee_minor'])}',
-                          valueColor: dark
-                              ? PncPalette.darkRedInk
-                              : PncPalette.redInk,
-                        ),
-                        const SizedBox(height: 10),
-                        Divider(height: 1, color: accent.hairline),
-                        const SizedBox(height: 10),
-                        Row(
-                          children: [
-                            Expanded(
-                              child: Text(
-                                'Your net earning',
-                                style: t.textTheme.titleSmall?.copyWith(
-                                  fontWeight: FontWeight.w800,
                                 ),
-                              ),
+                                Flexible(
+                                  flex: 0,
+                                  child: PncBadgePill(
+                                    directPaymentStatusLabel(status),
+                                    tone: _toneFor(status),
+                                  ),
+                                ),
+                              ],
                             ),
+                            const SizedBox(height: 12),
+                            _LedgerLine(
+                              'Agreed amount',
+                              pkrExact(p['amount_minor']),
+                              valueColor: dark
+                                  ? PncPalette.emeraldBright
+                                  : PncPalette.emeraldDeep,
+                            ),
+                            const SizedBox(height: 6),
+                            _LedgerLine('Consumer reported', consumerStr),
+                            const SizedBox(height: 4),
+                            _LedgerLine('Your receipt report', providerStr),
+                            const SizedBox(height: 8),
+                            Divider(height: 1, color: accent.hairline),
+                            const SizedBox(height: 8),
                             Text(
-                              pkrExact(p['net_minor']),
-                              style: t.textTheme.titleMedium?.copyWith(
+                              'Tap to confirm or update your receipt status →',
+                              style: t.textTheme.labelSmall?.copyWith(
                                 color: dark
                                     ? PncPalette.emeraldBright
                                     : PncPalette.emeraldDeep,
-                                fontWeight: FontWeight.w800,
+                                fontWeight: FontWeight.w700,
                               ),
                             ),
                           ],
                         ),
-                      ],
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 10),
-              ],
-            const SizedBox(height: 10),
-            Text(
-              'GATEWAY SETTLEMENTS',
-              style: t.textTheme.labelSmall?.copyWith(
-                letterSpacing: 0.8,
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-            const SizedBox(height: 10),
-            if (settlements.isEmpty)
-              Card(
-                child: ListTile(
-                  title: Text(
-                    'Awaiting gateway settlement',
-                    style: t.textTheme.titleSmall?.copyWith(
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                  subtitle: Text(
-                    'Pending payout: ${pkrExact(whole(e['net_minor']) - whole(e['settled_minor']))}',
-                  ),
-                  trailing: const PncBadgePill('Queued', tone: PncTone.blue),
-                ),
-              )
-            else
-              for (final s in settlements) ...[
-                Card(
-                  child: ListTile(
-                    title: Text(
-                      'Settlement #${s['gateway_reference'] ?? identifier(s['id'])}',
-                      style: t.textTheme.titleSmall?.copyWith(
-                        fontWeight: FontWeight.w800,
                       ),
                     ),
-                    subtitle: Text(
-                      '${pkrExact(s['amount_minor'])} · ${dateTimeText(s['created_at'])}',
-                    ),
-                    trailing: PncBadgePill(
-                      stateText('${s['status']}'),
-                      tone: s['status'] == 'settled'
-                          ? PncTone.green
-                          : PncTone.blue,
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 8),
+                  );
+                }(),
+                const SizedBox(height: 10),
               ],
+            if (page > 0 || directPayments.length == 20 || totalRows > (page + 1) * 20) ...[
+              const SizedBox(height: 6),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  if (page > 0)
+                    OutlinedButton(
+                      onPressed: () => setState(() => page--),
+                      child: const Text('Previous'),
+                    ),
+                  if (page > 0) const SizedBox(width: 12),
+                  Text('Page ${page + 1}', style: t.textTheme.bodySmall),
+                  if (directPayments.length == 20) ...[
+                    const SizedBox(width: 12),
+                    OutlinedButton(
+                      onPressed: () => setState(() => page++),
+                      child: const Text('Next'),
+                    ),
+                  ],
+                ],
+              ),
+            ],
             const SizedBox(height: 14),
             TaskButton(
-              label: 'Save earnings statement',
+              label: 'Save payment confirmation statement',
               outlined: true,
               task: (_) async {
                 final all =
                     await AppScope.of(context).api.read('earnings_export');
-                await saveJson('Park_N_Charge_Earnings.json', all);
+                await saveJson('Park_N_Charge_Direct_Payments.json', all);
               },
             ),
           ],

@@ -89,7 +89,12 @@ class _ChatPageState extends State<ChatPage> {
   int page = 0;
   bool _closedByServer = false;
   bool _sending = false;
+  bool _loadingOlder = false;
+  bool _hasMoreOlder = true;
+  final List<Json> _olderMessages = [];
   String? _sendError;
+  String? _pendingSendId;
+  String? _pendingSendBody;
   Future<dynamic>? _messagesFuture;
   Future<dynamic>? _bookingFuture;
   int _loadedRevision = -1;
@@ -108,10 +113,39 @@ class _ChatPageState extends State<ChatPage> {
     _messagesFuture = c.api.read('messages', {
       'id': widget.id,
       'limit': 50,
-      'offset': page * 50,
+      'offset': 0,
     });
     if (widget.bookingId != null && widget.bookingId!.isNotEmpty) {
       _bookingFuture = c.api.read('booking', {'id': widget.bookingId});
+    }
+  }
+
+  Future<void> _loadOlder(AppController c) async {
+    if (_loadingOlder || !_hasMoreOlder) return;
+    setState(() => _loadingOlder = true);
+    try {
+      final nextPage = page + 1;
+      final fetched = records(
+        await c.api.read('messages', {
+          'id': widget.id,
+          'limit': 50,
+          'offset': nextPage * 50,
+        }),
+      );
+      if (!mounted) return;
+      setState(() {
+        page = nextPage;
+        _hasMoreOlder = fetched.length == 50;
+        final existingIds = _olderMessages.map((m) => '${m['id']}').toSet();
+        final prepended = fetched
+            .where((m) => !existingIds.contains('${m['id']}'))
+            .toList();
+        _olderMessages.insertAll(0, prepended);
+      });
+    } catch (e) {
+      if (mounted) c.tell(friendlyError(e));
+    } finally {
+      if (mounted) setState(() => _loadingOlder = false);
     }
   }
 
@@ -130,19 +164,29 @@ class _ChatPageState extends State<ChatPage> {
       setState(() => _sendError = 'Enter your message.');
       return;
     }
+    // Preserve one idempotency requestId per pending message body across retries (#38).
+    if (_pendingSendBody != body || _pendingSendId == null) {
+      _pendingSendBody = body;
+      _pendingSendId = newId();
+    }
     setState(() {
       _sending = true;
       _sendError = null;
     });
     try {
-      await c.api.command('send_message', {
-        'conversation_id': widget.id,
-        'body': body,
-      });
+      await c.api.command(
+        'send_message',
+        {'conversation_id': widget.id, 'body': body},
+        requestId: _pendingSendId,
+      );
+      _pendingSendId = null;
+      _pendingSendBody = null;
       input.clear();
       if (mounted) {
         setState(() {
           page = 0;
+          _olderMessages.clear();
+          _hasMoreOlder = true;
           _reload(c);
         });
       }
@@ -379,10 +423,45 @@ class _ChatPageState extends State<ChatPage> {
                         );
                       }
 
-                      final messages = records(state.data);
+                      final newest = records(state.data);
+                      final newestIds = newest.map((m) => '${m['id']}').toSet();
+                      final messages = <Json>[
+                        ..._olderMessages.where(
+                          (m) => !newestIds.contains('${m['id']}'),
+                        ),
+                        ...newest,
+                      ];
+                      final canLoadOlder =
+                          _hasMoreOlder && (newest.length == 50 || page > 0);
                       return ListView(
                         padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
                         children: [
+                          if (canLoadOlder)
+                            Padding(
+                              padding: const EdgeInsets.only(bottom: 10),
+                              child: Center(
+                                child: OutlinedButton.icon(
+                                  key: const ValueKey('chat-load-older-btn'),
+                                  onPressed: _loadingOlder
+                                      ? null
+                                      : () => _loadOlder(c),
+                                  icon: _loadingOlder
+                                      ? const SizedBox(
+                                          width: 14,
+                                          height: 14,
+                                          child: CircularProgressIndicator(
+                                            strokeWidth: 2,
+                                          ),
+                                        )
+                                      : const Icon(Icons.history_rounded, size: 17),
+                                  label: Text(
+                                    _loadingOlder
+                                        ? 'Loading older messages…'
+                                        : 'Load older messages',
+                                  ),
+                                ),
+                              ),
+                            ),
                           if (booking.isNotEmpty)
                             Center(
                               child: Container(
@@ -448,9 +527,8 @@ class _ChatPageState extends State<ChatPage> {
                                         TextStyle(fontWeight: FontWeight.w800),
                                   ),
                                   TextSpan(
-                                    text: isProvider
-                                        ? 'Direct contact sharing and off-platform payment requests are blocked in chat.'
-                                        : 'Phone numbers, emails, social handles, and off-platform payment links are automatically blocked in chat.',
+                                    text:
+                                        'Phone numbers, emails, URLs, and social handles are automatically blocked in chat. Scheduling dates and times are permitted.',
                                   ),
                                 ],
                               ),
@@ -468,11 +546,11 @@ class _ChatPageState extends State<ChatPage> {
                     child: Info(_sendError!, warning: true),
                   ),
 
-                // Arrival / Check-in quick action bar (Consumer & Provider Page 7)
+                // Role-aligned quick action bar (#23):
+                // Consumer checks in on confirmed; Provider starts service ONLY after check-in.
                 if (widget.bookingId != null &&
                     ((!isProvider && status == 'confirmed') ||
-                        (isProvider &&
-                            (status == 'confirmed' || status == 'checked_in'))))
+                        (isProvider && status == 'checked_in')))
                   Padding(
                     padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
                     child: Container(
@@ -496,7 +574,7 @@ class _ChatPageState extends State<ChatPage> {
                           Expanded(
                             child: Text(
                               isProvider
-                                  ? 'Consumer arrived at hub?'
+                                  ? 'Consumer checked in — ready to start?'
                                   : 'Arrived at ${listing['title'] ?? 'hub'}?',
                               style: t.textTheme.bodySmall?.copyWith(
                                 fontWeight: FontWeight.w700,
@@ -507,11 +585,8 @@ class _ChatPageState extends State<ChatPage> {
                           GestureDetector(
                             onTap: () async {
                               try {
-                                final cmd = isProvider
-                                    ? (status == 'checked_in'
-                                        ? 'start_service'
-                                        : 'check_in')
-                                    : 'check_in';
+                                final cmd =
+                                    isProvider ? 'start_service' : 'check_in';
                                 await c.api.command(cmd, {
                                   'id': widget.bookingId,
                                 });
@@ -528,7 +603,7 @@ class _ChatPageState extends State<ChatPage> {
                             },
                             child: Text(
                               isProvider
-                                  ? 'Confirm check-in →'
+                                  ? 'Start service →'
                                   : 'Check in & start →',
                               style: t.textTheme.labelMedium?.copyWith(
                                 color: dark
@@ -665,21 +740,79 @@ class _MessageBubble extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: 6),
-              Align(
-                alignment:
-                    isMine ? Alignment.centerRight : Alignment.centerLeft,
-                child: Text(
-                  isMine
-                      ? '${bookingClock(message['created_at'])} · Delivered ✓✓'
-                      : '$peerName · ${bookingClock(message['created_at'])}',
-                  style: TextStyle(
-                    fontSize: 10.5,
-                    fontWeight: FontWeight.w600,
-                    color: isMine
-                        ? outgoingFg.withValues(alpha: 0.72)
-                        : colors.onSurfaceVariant,
+              Row(
+                mainAxisAlignment:
+                    isMine ? MainAxisAlignment.end : MainAxisAlignment.spaceBetween,
+                children: [
+                  Flexible(
+                    child: Text(
+                      isMine
+                          ? '${bookingClock(message['created_at'])} · Sent ✓'
+                          : '$peerName · ${bookingClock(message['created_at'])}',
+                      style: TextStyle(
+                        fontSize: 10.5,
+                        fontWeight: FontWeight.w600,
+                        color: isMine
+                            ? outgoingFg.withValues(alpha: 0.78)
+                            : colors.onSurfaceVariant,
+                      ),
+                    ),
                   ),
-                ),
+                  if (!isMine && message['id'] != null && message['hidden'] != true)
+                    Semantics(
+                      button: true,
+                      label: 'Report message',
+                      child: InkWell(
+                        key: ValueKey('report-message-${message['id']}'),
+                        borderRadius: BorderRadius.circular(8),
+                        onTap: () => openPage<void>(
+                          context,
+                          CommandForm(
+                            title: 'Report message',
+                            action: 'report',
+                            extra: {
+                              'entity_type': 'message',
+                              'entity_id': '${message['id']}',
+                            },
+                            fields: const [
+                              FieldSpec('category', 'Issue category'),
+                              FieldSpec(
+                                'explanation',
+                                'Describe why this message violates policy',
+                                lines: 4,
+                              ),
+                            ],
+                            button: 'Submit report',
+                          ),
+                        ),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 6,
+                            vertical: 2,
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                Icons.flag_outlined,
+                                size: 13,
+                                color: colors.onSurfaceVariant,
+                              ),
+                              const SizedBox(width: 3),
+                              Text(
+                                'Report',
+                                style: TextStyle(
+                                  fontSize: 10.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: colors.onSurfaceVariant,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
               ),
             ],
           ),

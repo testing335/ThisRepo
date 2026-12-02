@@ -50,6 +50,7 @@ class BookingFlowState {
   String? selectedListingId;
   double searchRadiusKm = 5;
   String sortBy = 'distance'; // 'distance' | 'price'
+  int? maxHourlyMinor; // Price ceiling in paisa (#17)
   String? selectedVehicleId;
   DateTime? slotStart;
   int durationMinutes = 60;
@@ -66,6 +67,7 @@ class BookingFlowState {
     selectedListingId = null;
     searchRadiusKm = 5;
     sortBy = 'distance';
+    maxHourlyMinor = null;
     selectedVehicleId = null;
     slotStart = null;
     durationMinutes = 60;
@@ -75,17 +77,42 @@ class BookingFlowState {
 class SecureSessionStorage extends LocalStorage {
   final storage = const FlutterSecureStorage();
   static const key = 'pnc.auth.session';
+  static bool persistToDisk = true;
+  static String? _ephemeral;
+
+  static Future<void> setPersistToDisk(bool value) async {
+    persistToDisk = value;
+    if (!value) {
+      try {
+        await const FlutterSecureStorage().delete(key: key);
+      } catch (_) {}
+    }
+  }
+
   @override
   Future<void> initialize() async {}
   @override
-  Future<bool> hasAccessToken() async => await storage.containsKey(key: key);
+  Future<bool> hasAccessToken() async =>
+      persistToDisk ? await storage.containsKey(key: key) : _ephemeral != null;
   @override
-  Future<String?> accessToken() => storage.read(key: key);
+  Future<String?> accessToken() async =>
+      persistToDisk ? await storage.read(key: key) : _ephemeral;
   @override
-  Future<void> persistSession(String persistSessionString) =>
-      storage.write(key: key, value: persistSessionString);
+  Future<void> persistSession(String persistSessionString) async {
+    if (persistToDisk) {
+      _ephemeral = null;
+      await storage.write(key: key, value: persistSessionString);
+    } else {
+      _ephemeral = persistSessionString;
+      await storage.delete(key: key);
+    }
+  }
+
   @override
-  Future<void> removePersistedSession() => storage.delete(key: key);
+  Future<void> removePersistedSession() async {
+    _ephemeral = null;
+    await storage.delete(key: key);
+  }
 }
 
 class AppController extends ChangeNotifier {
@@ -117,6 +144,9 @@ class AppController extends ChangeNotifier {
   Locale get locale => Locale(language);
   bool get provider =>
       object(profile['provider_application'])['status'] == 'approved';
+  bool get providerSuspended =>
+      object(profile['provider_application'])['status'] == 'suspended';
+  bool get canViewProviderWorkspace => provider || providerSuspended;
   bool get administrator => profile['is_admin'] == true;
   bool get restricted => records(profile['restrictions']).any(
     (r) =>
@@ -163,7 +193,7 @@ class AppController extends ChangeNotifier {
         profile = nextProfile;
         config = nextConfig;
         applyTheme('${profile['theme'] ?? 'system'}');
-        if (workspace == 'provider' && !provider ||
+        if (workspace == 'provider' && !canViewProviderWorkspace ||
             workspace == 'admin' && !administrator) {
           workspace = 'consumer';
         }
@@ -249,7 +279,7 @@ class AppController extends ChangeNotifier {
   }
 
   void setWorkspace(String next) {
-    if (next == 'provider' && !provider) return;
+    if (next == 'provider' && !canViewProviderWorkspace) return;
     if (next == 'admin' && !administrator) return;
     if (workspace == next) return;
     workspace = next;

@@ -1,6 +1,6 @@
 import { actor, body, env, json, optionalEnv, parseResponse, read, remote, serve, sha256, system } from '../_shared/http.ts';
 import { AppError, fileType, requireValue, uuid } from '../_shared/domain.js';
-serve(async req=>{
+serve(async (req, correlation)=>{
   const {token,user}=await actor(req);
   if(req.headers.get('Content-Type')?.startsWith('multipart/form-data')) {
     requireValue(Number(req.headers.get('Content-Length')??0)<=12*1024*1024,'REQUEST_TOO_LARGE','Choose a file up to 10 MB.',413);
@@ -25,10 +25,21 @@ serve(async req=>{
     const file_id=crypto.randomUUID(); const path=`${user.id}/${file_id}`; const key=env('SUPABASE_SERVICE_ROLE_KEY');
     await parseResponse(await remote(`${env('SUPABASE_URL')}/storage/v1/object/pnc-private/${path}`,{method:'POST',headers:{apikey:key,Authorization:`Bearer ${key}`,'Content-Type':mime,'x-upsert':'false'},body:bytes},30000));
     try {
-      const saved=await system('record_file',{file_id,owner_id:user.id,entity_type,entity_id,category,path,mime_type:mime,size_bytes:bytes.length,sha256:await sha256(bytes),scan_status:'clean'});
+      const saved=await system('record_file',{file_id,owner_id:user.id,entity_type,entity_id,category,path,mime_type:mime,size_bytes:bytes.length,sha256:await sha256(bytes),scan_status:'clean'},correlation);
       return json(saved,201);
     } catch(error) {
-      await remote(`${env('SUPABASE_URL')}/storage/v1/object/pnc-private`,{method:'DELETE',headers:{apikey:key,Authorization:`Bearer ${key}`,'Content-Type':'application/json'},body:JSON.stringify({prefixes:[path]})}); throw error;
+      // Reconcile by file_id before compensating deletion so a lost ACK after DB commit
+      // never deletes a referenced storage object (#57).
+      let recorded=false;
+      try {
+        const check=await system('file_exists',{file_id},correlation);
+        recorded=Boolean(check?.exists);
+      } catch(_) { recorded=true; }
+      if(!recorded) {
+        const del=await remote(`${env('SUPABASE_URL')}/storage/v1/object/pnc-private`,{method:'DELETE',headers:{apikey:key,Authorization:`Bearer ${key}`,'Content-Type':'application/json'},body:JSON.stringify({prefixes:[path]})});
+        if(!del.ok) console.error(JSON.stringify({correlation_id:correlation,code:'COMPENSATING_DELETE_FAILED',file_id}));
+      }
+      throw error;
     }
   }
   const data=await body(req); const access=await read(token,'file_access',{id:uuid(data.id),purpose:data.purpose}); const key=env('SUPABASE_SERVICE_ROLE_KEY');

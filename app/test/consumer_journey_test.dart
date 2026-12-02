@@ -385,9 +385,10 @@ void main() {
   ) async {
     final api = await journeyApi(tester);
     await mountJourney(tester, const QuotePage(listing: demoListing), api);
-    final sendBtn = find.byKey(const ValueKey('send-booking-request-btn'));
-    expect(sendBtn, findsOneWidget);
-    await tester.tap(find.text('Send booking request'));
+    // Step 1: fetch confirmed server quote (#10)
+    final quoteBtn = find.byKey(const ValueKey('get-confirmed-quote-btn'));
+    expect(quoteBtn, findsOneWidget);
+    await tester.tap(quoteBtn);
     await tester.pumpAndSettle();
     final quoteReq = api.requests.where((r) => r['action'] == 'quote').single;
     expect(quoteReq['listing_id'], listingId);
@@ -395,6 +396,15 @@ void main() {
     final quotedStart = DateTime.parse('${quoteReq['starts_at']}');
     final quotedEnd = DateTime.parse('${quoteReq['ends_at']}');
     expect(quotedEnd.difference(quotedStart), const Duration(hours: 1));
+    // Step 2: accept quote & send booking request
+    final acceptBox = find.byKey(const ValueKey('accept-server-quote-checkbox'));
+    await tester.ensureVisible(acceptBox);
+    await tester.tap(acceptBox);
+    await tester.pumpAndSettle();
+    final sendBtn = find.byKey(const ValueKey('send-booking-request-btn'));
+    expect(sendBtn, findsOneWidget);
+    await tester.tap(sendBtn);
+    await tester.pumpAndSettle();
     final bookingReq =
         api.requests.where((r) => r['action'] == 'request_booking').single;
     expect(bookingReq['quote_id'], quoteFixture()['id']);

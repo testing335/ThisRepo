@@ -50,9 +50,10 @@ begin
  exists(select 1 from private.restrictions where user_id=u and active and reason in ('provider_suspension','suspension')) then
   raise exception 'PROVIDER_NOT_APPROVED: Approved provider privileges are required.' using errcode='42501'; end if;
 end $$;
-create function private.audit_event(u uuid, a text, kind text, target uuid, detail jsonb default '{}', correlation uuid default gen_random_uuid())
+create function private.audit_event(u uuid, a text, kind text, target uuid, detail jsonb default '{}', correlation uuid default null)
 returns void language sql set search_path='' as $$
- insert into private.audit(actor_id,action,entity_type,entity_id,detail,correlation_id) values(u,a,kind,target,detail,correlation)
+ insert into private.audit(actor_id,action,entity_type,entity_id,detail,correlation_id)
+ values(u,a,kind,target,detail,coalesce(correlation,nullif(current_setting('pnc.correlation_id',true),'')::uuid,gen_random_uuid()))
 $$;
 create function private.notify(u uuid, kind text, entity_type text, entity_id uuid, title text, body text) returns uuid
 language plpgsql set search_path='' as $$
@@ -93,7 +94,7 @@ returns integer language sql stable set search_path='' as $$
  with relevant as (
   select c.* from private.claims c join private.bookings b on b.id=c.booking_id
   where c.resource_id=resource and c.starts_at<finishes and c.ends_at>starts and (excluded is null or b.id<>excluded)
-   and (b.status in ('confirmed','checked_in','in_progress','completion_pending') or (b.status='pending' and b.hold_enabled and b.expires_at>now()))
+   and (b.status in ('confirmed','checked_in','in_progress','completion_pending','completed') or (b.status='pending' and b.hold_enabled and b.expires_at>now()))
  ), events as (select greatest(starts_at,starts) t,quantity delta from relevant union all select least(ends_at,finishes),-quantity from relevant),
  totals as(select t,sum(delta) delta from events group by t), occupied as(select sum(delta) over(order by t) n from totals)
  select coalesce(max(n),0)::integer from occupied
@@ -168,11 +169,23 @@ $$;
 create function private.conversation_accessible(c private.conversations) returns boolean language sql stable set search_path='' as $$
  select case when c.booking_id is null then true else exists(select 1 from private.bookings b where b.id=c.booking_id and private.booking_chat_active(b.status)) end
 $$;
+create function private.direct_payment_status(consumer_paid boolean, provider_received boolean) returns text language sql immutable set search_path='' as $$
+ select case
+  when consumer_paid is true and provider_received is true then 'confirmed_by_both'
+  when consumer_paid is false and provider_received is false then 'both_report_unpaid'
+  when (consumer_paid is true and provider_received is false) or (consumer_paid is false and provider_received is true) then 'disagreement'
+  when consumer_paid is true and provider_received is null then 'consumer_reported_paid'
+  when consumer_paid is null and provider_received is true then 'provider_reported_received'
+  when (consumer_paid is false and provider_received is null) or (consumer_paid is null and provider_received is false) then 'one_reports_unpaid'
+  else 'awaiting_confirmations'
+ end
+$$;
 create function private.booking_json(b private.bookings, viewer uuid) returns jsonb language sql stable set search_path='' as $$
  select to_jsonb(b)||jsonb_build_object('consumer_name',(select display_name from private.profiles where id=b.consumer_id),
  'provider_name',(select display_name from private.profiles where id=b.provider_id),
  'chat_open',private.booking_chat_active(b.status),
- 'obligation', (select case when viewer=b.provider_id then to_jsonb(o) else to_jsonb(o)-'fee_basis_points' end from private.obligations o where o.booking_id=b.id),
+ 'dispute_open',exists(select 1 from private.cases cs where cs.entity_type='completion' and cs.entity_id=b.id and cs.status in ('open','investigating')),
+ 'obligation', (select (case when viewer=b.provider_id then to_jsonb(o) else to_jsonb(o)-'fee_basis_points' end)||jsonb_build_object('confirmation_status',private.direct_payment_status(o.consumer_confirmed,o.provider_confirmed)) from private.obligations o where o.booking_id=b.id),
  'review',(select to_jsonb(r) from private.reviews r where r.booking_id=b.id),
  'events',coalesce((select jsonb_agg(to_jsonb(e) order by e.created_at) from private.booking_events e where e.booking_id=b.id),'[]'::jsonb))
 $$;
@@ -182,15 +195,22 @@ create function private.earning_json(e private.earnings) returns jsonb language 
 $$;
 create function private.message_blocked(body text) returns boolean language plpgsql immutable set search_path='' as $$
 #variable_conflict use_column
-declare v text:=lower(normalize(body,NFKC)); digits text;
+declare v text:=lower(normalize(body,NFKC)); stripped text;
 begin
  v:=translate(v,'٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹','01234567890123456789');
  v:=regexp_replace(v,'[\u200B-\u200F\u202A-\u202E\u2060-\u206F]','','g');
  v:=regexp_replace(v,'\m(at)\M','@','g'); v:=regexp_replace(v,'\m(dot)\M','.','g');
  v:=regexp_replace(v,'\mzero\M','0','g');v:=regexp_replace(v,'\mone\M','1','g');v:=regexp_replace(v,'\mtwo\M','2','g');v:=regexp_replace(v,'\mthree\M','3','g');v:=regexp_replace(v,'\mfour\M','4','g');v:=regexp_replace(v,'\mfive\M','5','g');v:=regexp_replace(v,'\msix\M','6','g');v:=regexp_replace(v,'\mseven\M','7','g');v:=regexp_replace(v,'\meight\M','8','g');v:=regexp_replace(v,'\mnine\M','9','g');
- digits:=regexp_replace(v,'[^0-9]','','g');
- return length(digits)>=8 or v~'[a-z0-9._%+-]+[[:space:]]*@[[:space:]]*[a-z0-9.-]+[[:space:]]*\.[[:space:]]*[a-z]{2,}'
- or v~'(https?://|www\.|wa\.me/|t\.me/|@[a-z0-9_]{3,})' or v~'(whatsapp|telegram|instagram|snapchat|facebook|call me|contact me|pay (me )?(direct|outside)|bank transfer|outside (the )?app)';
+ -- Strip ordinary calendar dates (YYYY-MM-DD, DD/MM/YYYY) and clock times (HH:MM)
+ -- before checking for contiguous phone-number digit sequences (#39).
+ stripped:=regexp_replace(v,'\m[0-9]{4}[-/.][0-9]{1,2}[-/.][0-9]{1,2}\M',' ','g');
+ stripped:=regexp_replace(stripped,'\m[0-9]{1,2}[-/.][0-9]{1,2}[-/.][0-9]{2,4}\M',' ','g');
+ stripped:=regexp_replace(stripped,'\m[0-9]{1,2}:[0-9]{2}(:[0-9]{2})?\M',' ','g');
+ return stripped ~ '(^|[^0-9a-z])(\+?92|0)[[:space:]().-]*3([[:space:]().-]*[0-9]){9}([^0-9]|$)'
+  or stripped ~ '(^|[^0-9a-z])\+?([0-9][[:space:]().-]*){8,}([^0-9]|$)'
+  or v~'[a-z0-9._%+-]+[[:space:]]*@[[:space:]]*[a-z0-9.-]+[[:space:]]*\.[[:space:]]*[a-z]{2,}'
+  or v~'(https?://|www\.|wa\.me/|t\.me/|@[a-z0-9_]{3,})'
+  or v~'(whatsapp|telegram|instagram|snapchat|facebook|call me|contact me)';
 end $$;
 create function private.owns_entity(u uuid, kind text, target uuid) returns boolean language plpgsql stable set search_path='' as $$
 #variable_conflict use_column

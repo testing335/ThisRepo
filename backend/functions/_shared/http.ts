@@ -5,9 +5,17 @@ export const cors = {'Access-Control-Allow-Origin':'*','Access-Control-Allow-Hea
 export function json(value, status=200) { return new Response(JSON.stringify(value),{status,headers:{...cors,'Content-Type':'application/json','Cache-Control':'no-store'}}); }
 export function bearer(req) { const token=req.headers.get('Authorization')?.match(/^Bearer ([^\s]+)$/i)?.[1]; requireValue(token,'AUTH_REQUIRED','Sign in to continue.',401); return token; }
 export async function remote(url, options={}, timeout=15000) {
-  const controller=new AbortController(); const timer=setTimeout(()=>controller.abort(),timeout);
-  try { return await fetch(url,{...options,signal:controller.signal,redirect:'error'}); }
-  finally { clearTimeout(timer); }
+  const controller=new AbortController();
+  const timer=setTimeout(()=>controller.abort(),timeout);
+  try {
+    const response=await fetch(url,{...options,signal:controller.signal,redirect:'error'});
+    // Keep the abort deadline active while reading the full response body (#49).
+    const bodyText=await response.text();
+    const headers=new Headers(response.headers);
+    return new Response(bodyText,{status:response.status,statusText:response.statusText,headers});
+  } finally {
+    clearTimeout(timer);
+  }
 }
 export async function parseResponse(response) {
   const body=await response.text(); let value;
@@ -31,10 +39,14 @@ export async function rpc(token,name,args) {
   return await parseResponse(await remote(`${env('SUPABASE_URL')}/rest/v1/rpc/${name}`,{method:'POST',headers:{apikey:env('SUPABASE_ANON_KEY'),Authorization:`Bearer ${token}`,'Content-Type':'application/json'},body:JSON.stringify(args)}));
 }
 export function read(token,action,data={}) { return rpc(token,'pnc_read',{p_action:action,p_data:data}); }
-export function mutate(token,action,data={},requestId=crypto.randomUUID()) { return rpc(token,'pnc_mutate',{p_action:action,p_data:data,p_request_id:requestId}); }
-export async function system(action,data={}) {
+export function mutate(token,action,data={},requestId=crypto.randomUUID(),correlationId=null) {
+  const payload=correlationId?{...data,_correlation_id:correlationId}:data;
+  return rpc(token,'pnc_mutate',{p_action:action,p_data:payload,p_request_id:requestId});
+}
+export async function system(action,data={},correlationId=null) {
   const key=env('SUPABASE_SERVICE_ROLE_KEY');
-  return await parseResponse(await remote(`${env('SUPABASE_URL')}/rest/v1/rpc/pnc_system`,{method:'POST',headers:{apikey:key,Authorization:`Bearer ${key}`,'Content-Type':'application/json'},body:JSON.stringify({p_action:action,p_data:data})}));
+  const payload=correlationId?{...data,correlation_id:correlationId}:data;
+  return await parseResponse(await remote(`${env('SUPABASE_URL')}/rest/v1/rpc/pnc_system`,{method:'POST',headers:{apikey:key,Authorization:`Bearer ${key}`,'Content-Type':'application/json'},body:JSON.stringify({p_action:action,p_data:payload})}));
 }
 export async function adminRequest(req) { const result=await actor(req); await read(result.token,'admin_dashboard'); return result; }
 export async function body(req,max=65536) {
@@ -48,7 +60,7 @@ export function serve(handler) {
   Deno.serve(async req=>{
     if(req.method==='OPTIONS') return new Response(null,{status:204,headers:cors});
     const correlation=crypto.randomUUID();
-    try { return await handler(req); }
+    try { return await handler(req,correlation); }
     catch(error) {
       const known=error instanceof AppError;
       // Log only codes and correlation IDs, never tokens, evidence or gateway bodies.

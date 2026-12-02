@@ -18,6 +18,7 @@ import 'bookings.dart';
 class QuotePage extends StatefulWidget {
   final Json listing;
   final String? selectionLabel;
+  final String? initialVehicleId;
   final DateTime? initialStart;
   final int initialDurationMinutes;
 
@@ -25,6 +26,7 @@ class QuotePage extends StatefulWidget {
     super.key,
     required this.listing,
     this.selectionLabel,
+    this.initialVehicleId,
     this.initialStart,
     this.initialDurationMinutes = 60,
   });
@@ -37,16 +39,26 @@ class _QuotePageState extends State<QuotePage> {
   String? _vehicleId;
   late DateTime _start;
   late int _durationMinutes;
-  String _selectedSpot = 'A3';
   int _quickSlotIndex = 0;
+  Json? _serverQuote;
+  String _bookingRequestId = newId();
+  bool _quoteAccepted = false;
 
   @override
   void initState() {
     super.initState();
     final now = DateTime.now().toUtc();
+    _vehicleId = widget.initialVehicleId;
     _start = widget.initialStart ??
         DateTime.utc(now.year, now.month, now.day, now.hour + 1);
     _durationMinutes = widget.initialDurationMinutes;
+    _quickSlotIndex = widget.initialStart != null ? 3 : 0;
+  }
+
+  void _invalidateQuote() {
+    _serverQuote = null;
+    _quoteAccepted = false;
+    _bookingRequestId = newId();
   }
 
   DateTime get _end => _start.add(Duration(minutes: _durationMinutes));
@@ -117,6 +129,7 @@ class _QuotePageState extends State<QuotePage> {
                       _start = tempStart;
                       _durationMinutes = tempDuration;
                       _quickSlotIndex = 3;
+                      _invalidateQuote();
                     });
                     Navigator.pop(context);
                   },
@@ -159,7 +172,10 @@ class _QuotePageState extends State<QuotePage> {
                         )
                       : null,
                   onTap: () {
-                    setState(() => _vehicleId = '${v['id']}');
+                    setState(() {
+                      _vehicleId = '${v['id']}';
+                      _invalidateQuote();
+                    });
                     Navigator.pop(context);
                   },
                 ),
@@ -201,18 +217,29 @@ class _QuotePageState extends State<QuotePage> {
         ((_durationMinutes + unitMin - 1) ~/ (unitMin > 0 ? unitMin : 60))
             .clamp(1, 200);
     final estimatedTotalMinor = rateMinor * billableUnits;
-    final isCombined = l['service_type'] == 'combined';
-    final parkingMinor =
-        isCombined ? (estimatedTotalMinor * 0.22).round() : estimatedTotalMinor;
-    final chargerMinor =
-        isCombined ? estimatedTotalMinor - parkingMinor : estimatedTotalMinor;
     final durLabel = _durationMinutes % 60 == 0
         ? '${_durationMinutes ~/ 60} hr'
         : '${(_durationMinutes / 60).toStringAsFixed(1)} hr';
     final strikes = whole(c.profile['consecutive_strikes']);
-
-    const spots = ['A1', 'A2', 'A3', 'A4', 'B1', 'B2', 'B3', 'B4'];
-    const unavailableSpots = {'A1', 'B2'};
+    final resources = records(l['resources']);
+    final quote = _serverQuote;
+    final quoteExpires = quote == null
+        ? null
+        : DateTime.tryParse('${quote['expires_at']}');
+    final quoteActive = quote != null &&
+        quoteExpires != null &&
+        quoteExpires.isAfter(DateTime.now().toUtc());
+    final quotedAmountMinor =
+        quoteActive ? whole(quote['amount_minor']) : estimatedTotalMinor;
+    final quotePriceChanged =
+        quoteActive && quotedAmountMinor != estimatedTotalMinor;
+    final policySnap = quoteActive
+        ? object(object(quote['snapshot'])['policy'])
+        : object(c.config['policy']);
+    final policyRevision = whole(policySnap['revision']);
+    final holdMinutes =
+        whole(policySnap['hold_minutes']) > 0 ? whole(policySnap['hold_minutes']) : 30;
+    final holdsEnabled = policySnap['holds_enabled'] != false;
 
     return Scaffold(
       body: SafeArea(
@@ -305,6 +332,7 @@ class _QuotePageState extends State<QuotePage> {
                                   _quickSlotIndex = i;
                                   _start = quickStarts[i];
                                   _durationMinutes = 60;
+                                  _invalidateQuote();
                                 }),
                               ),
                             ),
@@ -319,7 +347,7 @@ class _QuotePageState extends State<QuotePage> {
                           ),
                         ],
                       ),
-                      if (l['service_type'] != 'charging') ...[
+                      if (resources.isNotEmpty) ...[
                         const SizedBox(height: 18),
                         Wrap(
                           spacing: 8,
@@ -328,39 +356,60 @@ class _QuotePageState extends State<QuotePage> {
                           crossAxisAlignment: WrapCrossAlignment.center,
                           children: [
                             Text(
-                              'Parking spot',
+                              'Pooled resource capacity',
                               style: t.textTheme.titleSmall?.copyWith(
                                 fontWeight: FontWeight.w800,
                               ),
                             ),
                             Text(
-                              l['service_type'] == 'combined'
-                                  ? 'Next to EV charger'
-                                  : 'Select bay',
+                              'Assigned on arrival',
                               style: t.textTheme.bodySmall,
                             ),
                           ],
                         ),
                         const SizedBox(height: 10),
-                        GridView.count(
-                          crossAxisCount: 4,
-                          shrinkWrap: true,
-                          physics: const NeverScrollableScrollPhysics(),
-                          mainAxisSpacing: 8,
-                          crossAxisSpacing: 8,
-                          childAspectRatio: 2.05,
-                          children: [
-                            for (final spot in spots)
-                              _SpotChip(
-                                code: spot,
-                                disabled: unavailableSpots.contains(spot),
-                                selected: _selectedSpot == spot,
-                                onTap: unavailableSpots.contains(spot)
-                                    ? null
-                                    : () =>
-                                        setState(() => _selectedSpot = spot),
-                              ),
-                          ],
+                        Card(
+                          child: Padding(
+                            padding: const EdgeInsets.all(14),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                for (final res in resources) ...[
+                                  Row(
+                                    children: [
+                                      Icon(
+                                        res['kind'] == 'charging'
+                                            ? Icons.bolt_rounded
+                                            : Icons.local_parking_rounded,
+                                        size: 18,
+                                        color: PncPalette.emerald,
+                                      ),
+                                      const SizedBox(width: 8),
+                                      Expanded(
+                                        child: Text(
+                                          res['kind'] == 'charging'
+                                              ? '${res['label']} (${res['connector'] ?? 'EV'} · ${res['power_kw'] ?? ''} kW)'
+                                              : '${res['label']}',
+                                          style: t.textTheme.bodyMedium
+                                              ?.copyWith(
+                                            fontWeight: FontWeight.w700,
+                                          ),
+                                        ),
+                                      ),
+                                      Text(
+                                        res['remaining_capacity'] != null
+                                            ? '${whole(res['remaining_capacity'])}/${whole(res['capacity'])} free'
+                                            : '${whole(res['capacity'])} pooled',
+                                        style: t.textTheme.labelMedium,
+                                      ),
+                                    ],
+                                  ),
+                                  if (res != resources.last)
+                                    const SizedBox(height: 8),
+                                ],
+                              ],
+                            ),
+                          ),
                         ),
                       ],
                       const SizedBox(height: 16),
@@ -447,27 +496,29 @@ class _QuotePageState extends State<QuotePage> {
                         ),
                       ),
                       const SizedBox(height: 14),
-                      // Quote breakdown card
+                      // Quote breakdown card (single accepted rate, no invented split #21)
                       Card(
                         child: Padding(
                           padding: const EdgeInsets.all(16),
                           child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
-                              if (isCombined) ...[
-                                _QuoteLine(
-                                  'Covered Parking · $durLabel',
-                                  pkrShort(parkingMinor),
-                                ),
+                              _QuoteLine(
+                                '${label(l['service_type'])} · $durLabel ($billableUnits × ${unitMin}m)',
+                                pkrShort(quotedAmountMinor),
+                              ),
+                              const SizedBox(height: 8),
+                              _QuoteLine(
+                                'Slot window',
+                                '${karachiDayLabel(_start)} · ${bookingClock(_start.toIso8601String())}–${bookingClock(_end.toIso8601String())}',
+                              ),
+                              if (quoteActive) ...[
                                 const SizedBox(height: 8),
                                 _QuoteLine(
-                                  'EV Charger Slot · $durLabel',
-                                  pkrShort(chargerMinor),
+                                  'Server quote expires',
+                                  bookingClock(quote['expires_at']),
                                 ),
-                              ] else
-                                _QuoteLine(
-                                  '${label(l['service_type'])} · $durLabel',
-                                  pkrShort(estimatedTotalMinor),
-                                ),
+                              ],
                               const SizedBox(height: 12),
                               Divider(height: 1, color: accent.hairline),
                               const SizedBox(height: 12),
@@ -475,14 +526,16 @@ class _QuotePageState extends State<QuotePage> {
                                 children: [
                                   Expanded(
                                     child: Text(
-                                      'Quoted total (post-service)',
+                                      quoteActive
+                                          ? 'Confirmed server quote (pay after completion)'
+                                          : 'Estimated total (pay after completion)',
                                       style: t.textTheme.titleSmall?.copyWith(
                                         fontWeight: FontWeight.w800,
                                       ),
                                     ),
                                   ),
                                   Text(
-                                    pkrShort(estimatedTotalMinor),
+                                    money(quotedAmountMinor),
                                     style: t.textTheme.titleLarge?.copyWith(
                                       color: dark
                                           ? PncPalette.emeraldBright
@@ -492,12 +545,36 @@ class _QuotePageState extends State<QuotePage> {
                                   ),
                                 ],
                               ),
+                              if (quotePriceChanged) ...[
+                                const SizedBox(height: 10),
+                                Info(
+                                  'The listing price updated to ${money(quotedAmountMinor)} since discovery (was ${money(estimatedTotalMinor)}). Review before confirming.',
+                                  warning: true,
+                                ),
+                              ],
+                              if (quoteActive) ...[
+                                const SizedBox(height: 8),
+                                CheckboxListTile(
+                                  key: const ValueKey('accept-server-quote-checkbox'),
+                                  contentPadding: EdgeInsets.zero,
+                                  value: _quoteAccepted,
+                                  onChanged: (v) => setState(
+                                    () => _quoteAccepted = v ?? false,
+                                  ),
+                                  title: Text(
+                                    'I accept this confirmed server quote (${money(quotedAmountMinor)}), slot window, and direct post-service payment terms.',
+                                    style: t.textTheme.bodySmall?.copyWith(
+                                      color: colors.onSurface,
+                                    ),
+                                  ),
+                                ),
+                              ],
                             ],
                           ),
                         ),
                       ),
                       const SizedBox(height: 14),
-                      // No upfront payment notice
+                      // No upfront payment notice (real policy hold window #20, direct pay #66)
                       Container(
                         padding: const EdgeInsets.all(14),
                         decoration: BoxDecoration(
@@ -511,22 +588,22 @@ class _QuotePageState extends State<QuotePage> {
                                 : PncPalette.emeraldBorderLight,
                           ),
                         ),
-                        child: RichText(
-                          text: TextSpan(
+                        child: Text.rich(
+                          TextSpan(
                             style: t.textTheme.bodySmall?.copyWith(
                               color: dark
                                   ? PncPalette.darkTealOnTint
                                   : PncPalette.tealOnTint,
                               height: 1.4,
                             ),
-                            children: const [
-                              TextSpan(
+                            children: [
+                              const TextSpan(
                                 text: 'No upfront payment. ',
                                 style: TextStyle(fontWeight: FontWeight.w800),
                               ),
                               TextSpan(
                                 text:
-                                    'Provider has 15 min to accept. You pay via JazzCash or Easypaisa after service completion.',
+                                    'Provider has up to $holdMinutes min (capped at slot start${holdsEnabled ? ', slot held while pending' : ''}) to accept. After service completion, pay the provider directly and both confirm in-app.',
                               ),
                             ],
                           ),
@@ -550,7 +627,9 @@ class _QuotePageState extends State<QuotePage> {
                           ),
                           const Spacer(),
                           Text(
-                            'Policy v1.0 snapshot',
+                            policyRevision > 0
+                                ? 'Policy rev #$policyRevision'
+                                : 'Active policy snapshot',
                             style: t.textTheme.bodySmall,
                           ),
                         ],
@@ -558,7 +637,7 @@ class _QuotePageState extends State<QuotePage> {
                       if (c.restricted) ...[
                         const SizedBox(height: 12),
                         const Info(
-                          'New booking requests are paused until your cancellation restriction is cleared in Profile.',
+                          'New booking requests are paused while an account restriction is active.',
                           warning: true,
                         ),
                       ],
@@ -566,35 +645,69 @@ class _QuotePageState extends State<QuotePage> {
                   ),
                 ),
                 ConsumerFooter(
-                  child: TaskButton(
-                    key: const ValueKey('send-booking-request-btn'),
-                    label: 'Send booking request',
-                    enabled: activeVehicle != null &&
-                        _end.isAfter(_start) &&
-                        !c.restricted,
-                    task: (requestId) async {
-                      final quote = object(
-                        await c.api.command('quote', {
-                          'listing_id': l['id'],
-                          'vehicle_id': activeVehicle!['id'],
-                          'starts_at': _start.toIso8601String(),
-                          'ends_at': _end.toIso8601String(),
-                        }, requestId: requestId),
-                      );
-                      final booking = object(
-                        await c.api.command('request_booking', {
-                          'quote_id': quote['id'],
-                        }),
-                      );
-                      c.changed();
-                      if (context.mounted) {
-                        await Navigator.of(context).pushReplacement<void, void>(
-                          MaterialPageRoute<void>(
-                            builder: (_) => BookingPage(id: '${booking['id']}'),
-                          ),
-                        );
-                      }
-                    },
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      if (!quoteActive)
+                        TaskButton(
+                          key: const ValueKey('get-confirmed-quote-btn'),
+                          label: 'Get confirmed quote',
+                          enabled: activeVehicle != null &&
+                              _end.isAfter(_start) &&
+                              !c.restricted,
+                          task: (_) async {
+                            // Fresh requestId on every quote refresh so expired cached quotes are never returned (#16).
+                            final q = object(
+                              await c.api.command('quote', {
+                                'listing_id': l['id'],
+                                'vehicle_id': activeVehicle!['id'],
+                                'starts_at': _start.toUtc().toIso8601String(),
+                                'ends_at': _end.toUtc().toIso8601String(),
+                              }, requestId: newId()),
+                            );
+                            if (mounted) {
+                              setState(() {
+                                _serverQuote = q;
+                                _quoteAccepted = false;
+                                _bookingRequestId = newId();
+                              });
+                            }
+                          },
+                        )
+                      else ...[
+                        TaskButton(
+                          key: const ValueKey('send-booking-request-btn'),
+                          label: 'Confirm & send booking request',
+                          enabled: _quoteAccepted && !c.restricted,
+                          task: (_) async {
+                            // Retain _bookingRequestId across uncertain retries so a committed booking is returned idempotently (#16).
+                            final booking = object(
+                              await c.api.command(
+                                'request_booking',
+                                {'quote_id': quote['id']},
+                                requestId: _bookingRequestId,
+                              ),
+                            );
+                            c.changed();
+                            if (context.mounted) {
+                              await Navigator.of(context)
+                                  .pushReplacement<void, void>(
+                                MaterialPageRoute<void>(
+                                  builder: (_) =>
+                                      BookingPage(id: '${booking['id']}'),
+                                ),
+                              );
+                            }
+                          },
+                        ),
+                        const SizedBox(height: 6),
+                        TextButton(
+                          onPressed: () => setState(_invalidateQuote),
+                          child: const Text('Refresh quote'),
+                        ),
+                      ],
+                    ],
                   ),
                 ),
               ],
@@ -652,59 +765,6 @@ class _SlotChip extends StatelessWidget {
                   : t.colorScheme.onSurface,
               fontSize: 12,
               fontWeight: FontWeight.w700,
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _SpotChip extends StatelessWidget {
-  final String code;
-  final bool selected;
-  final bool disabled;
-  final VoidCallback? onTap;
-  const _SpotChip({
-    required this.code,
-    required this.selected,
-    required this.disabled,
-    this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final t = Theme.of(context);
-    final accent = PncAccentTheme.of(context);
-    final bg = selected
-        ? PncPalette.parkingBlue
-        : disabled
-            ? accent.groupedSurface
-            : t.colorScheme.surface;
-    final fg = selected
-        ? Colors.white
-        : disabled
-            ? t.colorScheme.onSurfaceVariant.withValues(alpha: 0.6)
-            : t.colorScheme.onSurface;
-    return Material(
-      color: bg,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(11),
-        side: selected
-            ? BorderSide.none
-            : BorderSide(color: accent.hairline),
-      ),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(11),
-        onTap: onTap,
-        child: Center(
-          child: Text(
-            code,
-            style: TextStyle(
-              color: fg,
-              fontSize: 13,
-              fontWeight: FontWeight.w700,
-              decoration: disabled ? TextDecoration.lineThrough : null,
             ),
           ),
         ),

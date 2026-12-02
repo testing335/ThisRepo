@@ -466,7 +466,7 @@ class PncDrawer extends StatelessWidget {
               clipBehavior: Clip.antiAlias,
               child: Column(
                 children: [
-                  if (!c.provider)
+                  if (!c.canViewProviderWorkspace)
                     _DrawerRow(
                       key: const ValueKey('drawer-become-provider'),
                       icon: Icons.swap_horiz_rounded,
@@ -475,7 +475,7 @@ class PncDrawer extends StatelessWidget {
                       onTap: () =>
                           openFromDrawer(const ProviderApplicationPage()),
                     ),
-                  if (c.provider || c.administrator) ...[
+                  if (c.canViewProviderWorkspace || c.administrator) ...[
                     _DrawerRow(
                       key: const ValueKey('drawer-workspace-consumer'),
                       icon: Icons.directions_car_outlined,
@@ -483,12 +483,17 @@ class PncDrawer extends StatelessWidget {
                       active: c.workspace == 'consumer',
                       onTap: () => onSelectWorkspace('consumer'),
                     ),
-                    if (c.provider) ...[
+                    if (c.canViewProviderWorkspace) ...[
                       Divider(height: 1, indent: 48, color: accent.hairline),
                       _DrawerRow(
                         key: const ValueKey('drawer-workspace-provider'),
                         icon: Icons.storefront_outlined,
-                        title: 'Provider workspace',
+                        title: c.providerSuspended
+                            ? 'Provider workspace (Read-only)'
+                            : 'Provider workspace',
+                        subtitle: c.providerSuspended
+                            ? 'View existing bookings & payment history'
+                            : null,
                         active: c.workspace == 'provider',
                         onTap: () => onSelectWorkspace('provider'),
                       ),

@@ -748,6 +748,8 @@ class _LocationDiscoveryStepState extends State<_LocationDiscoveryStep> {
   List<Json> _vehicles = [];
   bool _loadingListings = false;
   String? _selectedPinId;
+  int _searchSeq = 0;
+  String? _searchError;
 
   @override
   void initState() {
@@ -774,7 +776,13 @@ class _LocationDiscoveryStepState extends State<_LocationDiscoveryStep> {
     final c = AppScope.of(context);
     final flow = c.bookingFlow;
     final target = flow.destination?.point ?? lahorePlaces.first.point;
-    setState(() => _loadingListings = true);
+    final start = flow.slotStart ?? _defaultSlotStart();
+    final end = start.add(Duration(minutes: flow.durationMinutes));
+    final seq = ++_searchSeq;
+    setState(() {
+      _loadingListings = true;
+      _searchError = null;
+    });
     try {
       final results = await Future.wait<dynamic>([
         c.api.read('search', {
@@ -783,6 +791,10 @@ class _LocationDiscoveryStepState extends State<_LocationDiscoveryStep> {
           'longitude': target.longitude,
           'radius_km': flow.searchRadiusKm,
           'sort': flow.sortBy,
+          'starts_at': start.toUtc().toIso8601String(),
+          'ends_at': end.toUtc().toIso8601String(),
+          if (flow.maxHourlyMinor != null)
+            'max_hourly_minor': flow.maxHourlyMinor,
           if (flow.selectedVehicleId != null)
             'vehicle_id': flow.selectedVehicleId,
           'limit': 20,
@@ -790,18 +802,24 @@ class _LocationDiscoveryStepState extends State<_LocationDiscoveryStep> {
         }),
         c.api.read('vehicles', {'limit': 20, 'offset': 0}),
       ]);
-      if (!mounted) return;
+      if (!mounted || seq != _searchSeq) return;
       final rows = records(results[0]);
       final vRows = records(results[1]);
       setState(() {
         _previewListings = rows;
         _vehicles = vRows;
         _selectedPinId = rows.isNotEmpty ? '${rows.first['id']}' : null;
+        _searchError = null;
       });
-    } catch (_) {
-      /* Preserve current state if network is slow. */
+    } catch (e) {
+      if (!mounted || seq != _searchSeq) return;
+      setState(() {
+        _previewListings = [];
+        _selectedPinId = null;
+        _searchError = friendlyError(e);
+      });
     } finally {
-      if (mounted) setState(() => _loadingListings = false);
+      if (mounted && seq == _searchSeq) setState(() => _loadingListings = false);
     }
   }
 
@@ -950,6 +968,7 @@ class _LocationDiscoveryStepState extends State<_LocationDiscoveryStep> {
                       flow.durationMinutes = tempDuration;
                     });
                     Navigator.pop(context);
+                    unawaited(_loadNearbyAndVehicles());
                   },
                   child: const Text('Apply time slot'),
                 ),
@@ -1039,7 +1058,7 @@ class _LocationDiscoveryStepState extends State<_LocationDiscoveryStep> {
     final start = flow.slotStart ?? _defaultSlotStart();
     final end = start.add(Duration(minutes: flow.durationMinutes));
     final slotLabel =
-        'Today · ${bookingClock(start.toIso8601String())}–${bookingClock(end.toIso8601String())}';
+        '${karachiDayLabel(start)} · ${bookingClock(start.toIso8601String())}–${bookingClock(end.toIso8601String())}';
     final selectedVehicle = _vehicles.where(
       (v) => '${v['id']}' == flow.selectedVehicleId,
     );
@@ -1388,15 +1407,42 @@ class _LocationDiscoveryStepState extends State<_LocationDiscoveryStep> {
                         label: connectorLabel,
                         onTap: () => _pickVehicleFilter(c),
                       ),
+                      const SizedBox(width: 8),
+                      _FilterPill(
+                        label: flow.maxHourlyMinor == null
+                            ? 'Max PKR: Any'
+                            : '≤ Rs ${flow.maxHourlyMinor! ~/ 100}/hr',
+                        active: flow.maxHourlyMinor != null,
+                        onTap: () {
+                          const caps = <int?>[null, 30000, 50000, 100000];
+                          final idx = caps.indexOf(flow.maxHourlyMinor);
+                          c.updateBookingFlow(
+                            () => flow.maxHourlyMinor =
+                                caps[(idx + 1) % caps.length],
+                          );
+                          unawaited(_loadNearbyAndVehicles());
+                        },
+                      ),
                     ],
                   ),
                 ),
+                if (_searchError != null) ...[
+                  const SizedBox(height: 10),
+                  Info(_searchError!, warning: true),
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: TextButton(
+                      onPressed: _loadNearbyAndVehicles,
+                      child: const Text('Retry search'),
+                    ),
+                  ),
+                ],
                 const SizedBox(height: 12),
                 // Live MapLibre map card with radius ring & price pills
                 PncMap(
                   center: center,
                   pins: pins,
-                  radiusKm: flow.searchRadiusKm.clamp(1.0, 15.0),
+                  radiusKm: flow.searchRadiusKm,
                   height: 215,
                   zoom: 12.6,
                   showControls: true,
@@ -1628,6 +1674,9 @@ class _AvailableResourcesStepState extends State<_AvailableResourcesStep> {
       'longitude': target.longitude,
       'radius_km': flow.searchRadiusKm,
       'sort': flow.sortBy,
+      'starts_at': start.toUtc().toIso8601String(),
+      'ends_at': end.toUtc().toIso8601String(),
+      if (flow.maxHourlyMinor != null) 'max_hourly_minor': flow.maxHourlyMinor,
       if (flow.selectedVehicleId != null) 'vehicle_id': flow.selectedVehicleId,
       'limit': 20,
       'offset': _page * 20,
@@ -1671,7 +1720,7 @@ class _AvailableResourcesStepState extends State<_AvailableResourcesStep> {
                               ),
                             ),
                             Text(
-                              'Today · ${bookingClock(start.toIso8601String())}–${bookingClock(end.toIso8601String())} PKT',
+                              '${karachiDayLabel(start)} · ${bookingClock(start.toIso8601String())}–${bookingClock(end.toIso8601String())} PKT',
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: t.textTheme.labelSmall,
@@ -1683,21 +1732,30 @@ class _AvailableResourcesStepState extends State<_AvailableResourcesStep> {
                   ),
                 ),
                 const SizedBox(width: 8),
-                Material(
-                  color: colors.surface,
-                  shape: CircleBorder(
-                    side: BorderSide(color: accent.hairline),
-                  ),
-                  child: InkWell(
-                    customBorder: const CircleBorder(),
-                    onTap: () => setState(() => _showMap = !_showMap),
-                    child: SizedBox(
-                      width: 40,
-                      height: 40,
-                      child: Icon(
-                        _showMap ? Icons.view_list_rounded : Icons.map_outlined,
-                        size: 20,
-                        color: colors.onSurface,
+                Semantics(
+                  button: true,
+                  label: _showMap ? 'Show list view' : 'Show map view',
+                  child: Tooltip(
+                    message: _showMap ? 'Show list view' : 'Show map view',
+                    child: Material(
+                      color: colors.surface,
+                      shape: CircleBorder(
+                        side: BorderSide(color: accent.hairline),
+                      ),
+                      child: InkWell(
+                        customBorder: const CircleBorder(),
+                        onTap: () => setState(() => _showMap = !_showMap),
+                        child: SizedBox(
+                          width: 48,
+                          height: 48,
+                          child: Icon(
+                            _showMap
+                                ? Icons.view_list_rounded
+                                : Icons.map_outlined,
+                            size: 20,
+                            color: colors.onSurface,
+                          ),
+                        ),
                       ),
                     ),
                   ),
@@ -1733,6 +1791,21 @@ class _AvailableResourcesStepState extends State<_AvailableResourcesStep> {
                   active: flow.sortBy == 'price',
                   onTap: () {
                     c.updateBookingFlow(() => flow.sortBy = 'price');
+                    setState(() => _page = 0);
+                  },
+                ),
+                const SizedBox(width: 8),
+                _FilterPill(
+                  label: flow.maxHourlyMinor == null
+                      ? 'Max PKR'
+                      : '≤ Rs ${flow.maxHourlyMinor! ~/ 100}/hr',
+                  active: flow.maxHourlyMinor != null,
+                  onTap: () {
+                    const caps = <int?>[null, 30000, 50000, 100000];
+                    final idx = caps.indexOf(flow.maxHourlyMinor);
+                    c.updateBookingFlow(
+                      () => flow.maxHourlyMinor = caps[(idx + 1) % caps.length],
+                    );
                     setState(() => _page = 0);
                   },
                 ),
@@ -1778,7 +1851,7 @@ class _AvailableResourcesStepState extends State<_AvailableResourcesStep> {
                         PncMap(
                           center: target,
                           height: 230,
-                          radiusKm: flow.searchRadiusKm.clamp(1.0, 15.0),
+                          radiusKm: flow.searchRadiusKm,
                           pins: [
                             MapPin(
                               id: 'origin',
@@ -1800,7 +1873,13 @@ class _AvailableResourcesStepState extends State<_AvailableResourcesStep> {
                                   selected: i == 0,
                                   onTap: () => openPage<void>(
                                     context,
-                                    ListingPage(id: '${rows[i]['id']}'),
+                                    ListingPage(
+                                      id: '${rows[i]['id']}',
+                                      initialVehicleId: flow.selectedVehicleId,
+                                      initialStart: start,
+                                      initialDurationMinutes:
+                                          flow.durationMinutes,
+                                    ),
                                   ),
                                 ),
                           ],
@@ -1838,7 +1917,12 @@ class _AvailableResourcesStepState extends State<_AvailableResourcesStep> {
                           highlighted: i == 0,
                           onTap: () => openPage<void>(
                             context,
-                            ListingPage(id: '${rows[i]['id']}'),
+                            ListingPage(
+                              id: '${rows[i]['id']}',
+                              initialVehicleId: flow.selectedVehicleId,
+                              initialStart: start,
+                              initialDurationMinutes: flow.durationMinutes,
+                            ),
                           ),
                         ),
                         const SizedBox(height: 12),

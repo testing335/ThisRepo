@@ -31,14 +31,20 @@ final class PlacesService {
     final client = createClient();
     try {
       if (!kIsWeb && _apiKey.isNotEmpty) {
-        final google = await _searchGoogle(client, trimmed);
-        if (google.isNotEmpty) return google;
+        try {
+          final google = await _searchGoogle(client, trimmed);
+          if (google.isNotEmpty) return google;
+        } catch (_) {
+          // Continue to Photon and Nominatim fallback providers (#52).
+        }
       }
       final photon = await _searchPhoton(client, trimmed);
       if (photon.isNotEmpty) return photon;
-      return await _searchNominatim(client, trimmed);
-    } catch (_) {
-      return const [];
+      try {
+        return await _searchNominatim(client, trimmed);
+      } catch (_) {
+        return const [];
+      }
     } finally {
       client.close();
     }
@@ -106,12 +112,18 @@ final class PlacesService {
     final client = createClient();
     try {
       if (!kIsWeb && _apiKey.isNotEmpty) {
-        final google = await _reverseGoogle(client, point);
-        if (google != null && google.isNotEmpty) return google;
+        try {
+          final google = await _reverseGoogle(client, point);
+          if (google != null && google.isNotEmpty) return google;
+        } catch (_) {
+          // Continue to Nominatim fallback (#52).
+        }
       }
-      return await _reverseNominatim(client, point);
-    } catch (_) {
-      return null;
+      try {
+        return await _reverseNominatim(client, point);
+      } catch (_) {
+        return null;
+      }
     } finally {
       client.close();
     }

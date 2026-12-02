@@ -76,8 +76,14 @@ class PncApi {
     String mime,
     String entityType,
     String entityId,
-    String category,
-  ) async {
+    String category, {
+    required bool consent,
+  }) async {
+    if (!consent) {
+      throw const FormatException(
+        'Accept the verification consent before uploading evidence.',
+      );
+    }
     if (bytes.isEmpty || bytes.length > 10 * 1024 * 1024)
       throw const FormatException('Choose a non-empty file up to 10 MB.');
     final session = client.auth.currentSession;
@@ -88,7 +94,7 @@ class PncApi {
       'entity_type': entityType,
       'entity_id': entityId,
       'category': category,
-      'consent': 'true',
+      'consent': consent ? 'true' : 'false',
     }.entries) {
       add(
         '--$boundary\r\nContent-Disposition: form-data; name="${entry.key}"\r\n\r\n${entry.value}\r\n',

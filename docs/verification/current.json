@@ -1,5 +1,5 @@
 {
-  "as_of": "2026-10-29",
+  "as_of": "2026-12-02",
   "latest_verified_build": {
     "version": "1.0.0+5",
     "run_id": 40280930290,
@@ -26,12 +26,12 @@
     "remote_source_commit": "2481a6805ec353c42a8e1f5d123240a40138d102"
   },
   "current_source": {
-    "version": "1.0.0+5",
-    "scope": "map integration and domain/data/presentation refactor",
-    "flutter_verification": "passed CI 34; runtime source unchanged after verification",
+    "version": "1.0.0+6",
+    "scope": "MapLibre vector maps, 11-screen consumer & 10-screen provider flows, direct-payment dual confirmations, and full 57-finding audit remediation",
+    "flutter_verification": "local strict analysis and full widget/regression test suite; CI APK build pending push",
     "configuration_tests": 5,
     "configuration_result": "passed locally",
-    "node_tests": 22,
+    "node_tests": 23,
     "node_result": "passed locally",
     "source_checks": "passed locally"
   },

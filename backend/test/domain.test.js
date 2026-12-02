@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHmac} from 'node:crypto';
-import {AppError,integer,text,uuid,priceForInterval,feeBreakdown,maximumOccupancy,verifyPaymentEvidence,moderationReason,fileType,safeGatewayUrl,canonicalJazzCash,hmacHex,constantTimeEqual,htmlEscape,minorToDecimal,decimalToMinor} from '../functions/_shared/domain.js';
+import {AppError,integer,text,uuid,priceForInterval,feeBreakdown,maximumOccupancy,directPaymentStatus,verifyPaymentEvidence,moderationReason,fileType,safeGatewayUrl,canonicalJazzCash,hmacHex,constantTimeEqual,htmlEscape,minorToDecimal,decimalToMinor} from '../functions/_shared/domain.js';
 const rejects=(fn,code)=>assert.throws(fn,e=>e instanceof AppError&&e.code===code);
 test('input identifiers, bounds and trimmed text',()=>{
   assert.equal(text('  valid  '),'valid');assert.equal(integer(3,1,3),3);assert.equal(uuid('a4b658e1-2718-48e1-9467-c33ceaa584ef'),'a4b658e1-2718-48e1-9467-c33ceaa584ef');
@@ -36,9 +36,31 @@ test('capacity uses peak simultaneous demand, and adjacent intervals share capac
   assert.equal(maximumOccupancy([],instant(0),instant(1)),0);
   rejects(()=>maximumOccupancy([],instant(1),instant(0)),'INVALID_INTERVAL');
 });
-test('terminal bookings and expired, malformed or disabled request holds release capacity',()=>{
-  const items=[claim(0,60,1,{status:'cancelled'}),claim(0,60,1,{status:'completed'}),claim(0,60,1,{status:'pending',hold:false,expires_at:instant(90)}),claim(0,60,1,{status:'pending',hold:true,expires_at:instant(20)}),claim(0,60,1,{status:'pending',hold:true,expires_at:'invalid'}),claim(0,60,1,{status:'pending',hold:true,expires_at:instant(90)}),claim(0,60,2,{status:'in_progress'})];
-  assert.equal(maximumOccupancy(items,instant(0),instant(60),instant(20)),3);
+test('cancelled bookings and expired holds release capacity while completed turnaround buffers remain reserved',()=>{
+  const items=[
+    claim(0,60,1,{status:'cancelled'}),
+    claim(0,75,1,{status:'completed'}), // includes 15-min turnaround buffer (#59)
+    claim(0,60,1,{status:'pending',hold:false,expires_at:instant(90)}),
+    claim(0,60,1,{status:'pending',hold:true,expires_at:instant(20)}),
+    claim(0,60,1,{status:'pending',hold:true,expires_at:'invalid'}),
+    claim(0,60,1,{status:'pending',hold:true,expires_at:instant(90)}),
+    claim(0,60,2,{status:'in_progress'}),
+  ];
+  assert.equal(maximumOccupancy(items,instant(0),instant(60),instant(20)),4);
+  // During the 60-75 turnaround window, completed booking still occupies 1 slot; at 75+ it is free.
+  assert.equal(maximumOccupancy(items,instant(60),instant(75),instant(60)),1);
+  assert.equal(maximumOccupancy(items,instant(75),instant(120),instant(75)),0);
+});
+test('direct payment dual confirmation covers all seven participant status combinations',()=>{
+  assert.equal(directPaymentStatus(null,null),'awaiting_confirmations');
+  assert.equal(directPaymentStatus(true,null),'consumer_reported_paid');
+  assert.equal(directPaymentStatus(null,true),'provider_reported_received');
+  assert.equal(directPaymentStatus(true,true),'confirmed_by_both');
+  assert.equal(directPaymentStatus(false,false),'both_report_unpaid');
+  assert.equal(directPaymentStatus(true,false),'disagreement');
+  assert.equal(directPaymentStatus(false,true),'disagreement');
+  assert.equal(directPaymentStatus(false,null),'one_reports_unpaid');
+  assert.equal(directPaymentStatus(null,false),'one_reports_unpaid');
 });
 test('capacity sweep agrees with independent sampling across 200 schedules',()=>{
   let seed=41;const rand=()=>{seed=(seed*1664525+1013904223)>>>0;return seed;};
@@ -60,9 +82,9 @@ test('late callbacks cannot regress verified paid or reversed states',()=>{
   assert.equal(verifyPaymentEvidence({...attempt,status:'paid'},{...evidence,status:'reversed'}),'reversed');
   assert.equal(verifyPaymentEvidence({...attempt,status:'reversed'},evidence),'reversed');
 });
-test('moderation rejects contact-sharing corpus but permits ordinary booking messages',()=>{
-  for(const value of ['03 00 123 4567','+92 (300) 1234567','ali@example.com','ali at example dot com','https://example.invalid/pay','@some_handle','wa.me/923001234567','Pay me direct','message me on WhatsApp','zero three zero zero one two three four five six seven','０３００１２３４５６７','٠٣٠٠١٢٣٤٥٦٧','۰۳۰۰۱۲۳۴۵۶۷','ａｌｉ＠ｅｘａｍｐｌｅ．ｃｏｍ','a\u200bli@example.com'])assert(moderationReason(value),value);
-  for(const value of ['Is the gate open?','My booking starts at 8:30.','I have one car.','The Type 2 connector is suitable.','Parking bay 42 is occupied.','Can I arrive five minutes early?'])assert.equal(moderationReason(value),null,value);
+test('moderation rejects contact-sharing corpus but permits ordinary booking and scheduling messages',()=>{
+  for(const value of ['03 00 123 4567','+92 (300) 1234567','ali@example.com','ali at example dot com','https://example.invalid/pay','@some_handle','wa.me/923001234567','message me on WhatsApp','zero three zero zero one two three four five six seven','０３００１２３４５６７','٠٣٠٠١٢٣٤٥٦٧','۰۳۰۰۱۲۳۴۵۶۷','ａｌｉ＠ｅｘａｍｐｌｅ．ｃｏｍ','a\u200bli@example.com'])assert(moderationReason(value),value);
+  for(const value of ['Is the gate open?','My booking starts at 8:30.','I have one car.','The Type 2 connector is suitable.','Parking bay 42 is occupied.','Can I arrive five minutes early?','Arriving on 12/05/2026 at 14:30 for 2 hours.','Booked for 2026-12-05 from 09:30 to 11:30 at bay 2.'])assert.equal(moderationReason(value),null,value);
   rejects(()=>moderationReason(' '),'INVALID_TEXT');
 });
 test('evidence content, declared type and maximum size are checked',()=>{

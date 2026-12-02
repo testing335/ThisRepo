@@ -7,60 +7,333 @@ import '../shared/consumer.dart';
 import '../shared/forms.dart';
 import '../shared/widgets.dart';
 import 'bookings.dart';
-import 'wallet_payment.dart';
+
+/// Reusable post-completion direct-payment confirmation card (#65, #66, #29).
+/// Each participant independently confirms only their own side:
+/// - Consumer: "Did you pay the provider directly?"
+/// - Provider: "Did you receive payment?"
+/// Marks "Payment confirmed by both" ONLY when both report yes.
+class DirectPaymentConfirmationCard extends StatefulWidget {
+  final String bookingId;
+  final Json obligation;
+  final bool isConsumer;
+  final bool isProvider;
+  final VoidCallback? onUpdated;
+
+  const DirectPaymentConfirmationCard({
+    super.key,
+    required this.bookingId,
+    required this.obligation,
+    required this.isConsumer,
+    required this.isProvider,
+    this.onUpdated,
+  });
+
+  @override
+  State<DirectPaymentConfirmationCard> createState() =>
+      _DirectPaymentConfirmationCardState();
+}
+
+class _DirectPaymentConfirmationCardState
+    extends State<DirectPaymentConfirmationCard> {
+  late final TextEditingController _noteCtrl;
+
+  @override
+  void initState() {
+    super.initState();
+    final initialNote = widget.isConsumer
+        ? '${widget.obligation['consumer_payment_note'] ?? ''}'
+        : '${widget.obligation['provider_payment_note'] ?? ''}';
+    _noteCtrl = TextEditingController(text: initialNote);
+  }
+
+  @override
+  void dispose() {
+    _noteCtrl.dispose();
+    super.dispose();
+  }
+
+  PncTone _toneFor(String status) => switch (status) {
+    'confirmed_by_both' => PncTone.green,
+    'disagreement' || 'both_report_unpaid' => PncTone.red,
+    _ => PncTone.amber,
+  };
+
+  String _sideLabel(dynamic answer, {required bool consumer}) {
+    if (answer == true) return consumer ? 'Paid directly ✓' : 'Received payment ✓';
+    if (answer == false) {
+      return consumer ? 'Reported not paid' : 'Reported not received';
+    }
+    return 'No response yet';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = AppScope.of(context);
+    final t = Theme.of(context);
+    final accent = PncAccentTheme.of(context);
+    final dark = t.brightness == Brightness.dark;
+    final o = widget.obligation;
+    final status = directPaymentStatusOf(o);
+    final statusLabel = directPaymentStatusLabel(status);
+    final consumerAns = o['consumer_confirmed'];
+    final providerAns = o['provider_confirmed'];
+    final myAnswer = widget.isConsumer ? consumerAns : providerAns;
+
+    return Card(
+      key: ValueKey('direct-payment-card-${widget.bookingId}'),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Wrap(
+              spacing: 8,
+              runSpacing: 6,
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                Text(
+                  'Direct payment confirmation',
+                  style: t.textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+                PncBadgePill(statusLabel, tone: _toneFor(status)),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Text(
+              'Pay the provider directly using any method you choose (cash, wallet, or bank transfer outside the app). Both participants confirm independently.',
+              style: t.textTheme.bodySmall,
+            ),
+            const SizedBox(height: 12),
+            Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: accent.groupedSurface,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: accent.hairline),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _FeeRow(
+                    'Agreed booking amount',
+                    pkrExact(o['amount_minor']),
+                    valueColor: dark
+                        ? PncPalette.emeraldBright
+                        : PncPalette.emeraldDeep,
+                  ),
+                  const SizedBox(height: 6),
+                  _FeeRow(
+                    'Consumer report',
+                    _sideLabel(consumerAns, consumer: true),
+                  ),
+                  if (o['consumer_confirmed_at'] != null)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 2),
+                      child: Text(
+                        'Recorded ${dateTimeText(o['consumer_confirmed_at'])}${o['consumer_payment_note'] != null ? ' · ${o['consumer_payment_note']}' : ''}',
+                        style: t.textTheme.labelSmall,
+                      ),
+                    ),
+                  const SizedBox(height: 6),
+                  _FeeRow(
+                    'Provider report',
+                    _sideLabel(providerAns, consumer: false),
+                  ),
+                  if (o['provider_confirmed_at'] != null)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 2),
+                      child: Text(
+                        'Recorded ${dateTimeText(o['provider_confirmed_at'])}${o['provider_payment_note'] != null ? ' · ${o['provider_payment_note']}' : ''}',
+                        style: t.textTheme.labelSmall,
+                      ),
+                    ),
+                ],
+              ),
+            ),
+            if (status == 'disagreement') ...[
+              const SizedBox(height: 10),
+              const Info(
+                'Consumer and provider payment reports disagree. Double-check your response or report the issue for administrator review.',
+                warning: true,
+              ),
+            ],
+            if (widget.isConsumer || widget.isProvider) ...[
+              const SizedBox(height: 12),
+              Text(
+                widget.isConsumer
+                    ? 'Did you pay the provider directly?'
+                    : 'Did you receive payment from the consumer?',
+                style: t.textTheme.titleSmall?.copyWith(
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+              const SizedBox(height: 8),
+              TextField(
+                key: ValueKey('direct-payment-note-${widget.bookingId}'),
+                controller: _noteCtrl,
+                maxLength: 120,
+                decoration: const InputDecoration(
+                  labelText: 'Optional note (e.g. Cash, bank transfer, wallet)',
+                  counterText: '',
+                ),
+              ),
+              const SizedBox(height: 10),
+              Row(
+                children: [
+                  Expanded(
+                    child: TaskButton(
+                      key: ValueKey('direct-payment-yes-${widget.bookingId}'),
+                      label: widget.isConsumer
+                          ? (myAnswer == true ? 'Paid ✓' : 'Yes, I paid')
+                          : (myAnswer == true ? 'Received ✓' : 'Yes, received'),
+                      outlined: myAnswer == true,
+                      task: (requestId) async {
+                        await c.api.command(
+                          'confirm_direct_payment',
+                          {
+                            'booking_id': widget.bookingId,
+                            if (o['id'] != null) 'obligation_id': o['id'],
+                            'confirmed': true,
+                            if (_noteCtrl.text.trim().isNotEmpty)
+                              'note': _noteCtrl.text.trim(),
+                          },
+                          requestId: requestId,
+                        );
+                        c.changed();
+                        widget.onUpdated?.call();
+                        c.tell('Your payment confirmation has been recorded.');
+                      },
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: TaskButton(
+                      key: ValueKey('direct-payment-no-${widget.bookingId}'),
+                      label: widget.isConsumer
+                          ? (myAnswer == false ? 'Marked unpaid' : 'Not paid')
+                          : (myAnswer == false
+                              ? 'Marked unpaid'
+                              : 'Not received'),
+                      outlined: true,
+                      destructive: myAnswer != false,
+                      task: (requestId) async {
+                        await c.api.command(
+                          'confirm_direct_payment',
+                          {
+                            'booking_id': widget.bookingId,
+                            if (o['id'] != null) 'obligation_id': o['id'],
+                            'confirmed': false,
+                            if (_noteCtrl.text.trim().isNotEmpty)
+                              'note': _noteCtrl.text.trim(),
+                          },
+                          requestId: requestId,
+                        );
+                        c.changed();
+                        widget.onUpdated?.call();
+                        c.tell('Your unpaid report has been recorded.');
+                      },
+                    ),
+                  ),
+                ],
+              ),
+            ],
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 10,
+              runSpacing: 6,
+              alignment: WrapAlignment.spaceBetween,
+              children: [
+                TextButton.icon(
+                  onPressed: () => saveJson(
+                    'Park_N_Charge_Payment_Confirmation_${bookingCode(widget.bookingId)}.json',
+                    {
+                      'record_type': 'participant_direct_payment_confirmation',
+                      'booking_id': widget.bookingId,
+                      'agreed_amount_minor': o['amount_minor'],
+                      'currency': o['currency'] ?? 'PKR',
+                      'confirmation_status': status,
+                      'confirmation_label': statusLabel,
+                      'consumer_confirmed': consumerAns,
+                      'consumer_confirmed_at': o['consumer_confirmed_at'],
+                      'provider_confirmed': providerAns,
+                      'provider_confirmed_at': o['provider_confirmed_at'],
+                    },
+                  ),
+                  icon: const Icon(Icons.download_outlined, size: 18),
+                  label: const Text('Save confirmation record'),
+                ),
+                if (status == 'disagreement')
+                  reportButton(context, 'booking', widget.bookingId),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
 
 class PaymentsPage extends StatelessWidget {
   const PaymentsPage({super.key});
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Payments & receipts')),
+    appBar: AppBar(title: const Text('Payments & confirmations')),
     body: PagedRecords(
       action: 'obligations',
-      emptyTitle: 'No payments due',
+      emptyTitle: 'No completed booking payments yet',
       empty:
-          'Service fees become due only after service completion. Verified JazzCash & Easypaisa receipts appear here.',
+          'After a booking is completed, pay the provider directly and both of you confirm payment independently here.',
       emptyIcon: Icons.receipt_long_outlined,
-      tile: (context, p) => Card(
-        child: ListTile(
-          leading: CircleAvatar(
-            backgroundColor: p['status'] == 'paid'
-                ? PncPalette.emeraldSoftLight
-                : PncPalette.amberSoft,
-            child: Icon(
-              p['status'] == 'paid'
-                  ? Icons.check_circle_rounded
-                  : Icons.receipt_long_rounded,
-              color: p['status'] == 'paid'
-                  ? PncPalette.emeraldDeep
-                  : PncPalette.amberInk,
-              size: 20,
+      tile: (context, p) {
+        final status = directPaymentStatusOf(p);
+        final confirmed = status == 'confirmed_by_both';
+        final disagreed = status == 'disagreement' || status == 'both_report_unpaid';
+        return Card(
+          child: ListTile(
+            leading: CircleAvatar(
+              backgroundColor: confirmed
+                  ? PncPalette.emeraldSoftLight
+                  : disagreed
+                      ? PncPalette.redSoft
+                      : PncPalette.amberSoft,
+              child: Icon(
+                confirmed
+                    ? Icons.check_circle_rounded
+                    : disagreed
+                        ? Icons.warning_amber_rounded
+                        : Icons.receipt_long_rounded,
+                color: confirmed
+                    ? PncPalette.emeraldDeep
+                    : disagreed
+                        ? PncPalette.redInk
+                        : PncPalette.amberInk,
+                size: 20,
+              ),
             ),
-          ),
-          title: Text(
-            '${label(p['purpose'])} · ${pkrExact(p['amount_minor'])}',
-            style: Theme.of(context).textTheme.titleSmall?.copyWith(
-              fontWeight: FontWeight.w800,
+            title: Text(
+              '${p['listing_title'] ?? label(p['purpose'])} · ${pkrExact(p['amount_minor'])}',
+              style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                fontWeight: FontWeight.w800,
+              ),
             ),
+            subtitle: Text(
+              '${directPaymentStatusLabel(status)} · ${dateTimeText(p['created_at'])}',
+            ),
+            trailing: const Icon(Icons.chevron_right_rounded, size: 18),
+            onTap: () =>
+                openPage<void>(context, PaymentPage(obligationId: '${p['id']}')),
           ),
-          subtitle: Text(
-            '${stateText('${p['status']}')} · ${dateTimeText(p['created_at'])}',
-          ),
-          trailing: const Icon(Icons.chevron_right_rounded, size: 18),
-          onTap: () =>
-              openPage<void>(context, PaymentPage(obligationId: '${p['id']}')),
-        ),
-      ),
+        );
+      },
     ),
   );
 }
 
-/// Consumer PDF Page 10 — Final Fee & Post-Service Payment:
-/// - Header: Final fee, Booking #PNC-XXXX, Completed ✓ green pill
-/// - Dark summary header card (Hub, slot pill, provider, date & time)
-/// - FEE BREAKDOWN (PKR) card with Locked from booking snapshot & large green total
-/// - Pay with JazzCash / Easypaisa radio selector cards + wallet verification
-/// - Inline 5-star Rate <Provider> after payment card
-/// - Sticky green CTA + verified callback receipt notice
+/// Post-completion direct payment & participant confirmation screen (#65, #66, #21).
 class PaymentPage extends StatefulWidget {
   final String obligationId;
   final Json? bookingContext;
@@ -74,7 +347,6 @@ class PaymentPage extends StatefulWidget {
 }
 
 class _PaymentPageState extends State<PaymentPage> {
-  String _selectedWallet = 'jazzcash';
   int _quickStars = 5;
 
   @override
@@ -91,28 +363,21 @@ class _PaymentPageState extends State<PaymentPage> {
           data: {'id': widget.obligationId},
           builder: (context, value) {
             final p = object(value);
-            final attempts = records(p['attempts']);
-            final open = attempts
-                .where(
-                  (a) =>
-                      ['initiated', 'pending', 'unknown'].contains(a['status']),
-                )
-                .toList();
-            final excess = attempts.any(
-              (a) => a['duplicate_charge'] == true && a['status'] == 'paid',
-            );
             final booking = widget.bookingContext ?? const <String, dynamic>{};
             final listing = object(object(booking['snapshot'])['listing']);
             final amountMinor = whole(p['amount_minor']);
-            final isCombined = listing['service_type'] == 'combined';
-            final parkingMinor =
-                isCombined ? (amountMinor * 0.22).round() : amountMinor;
-            final chargerMinor =
-                isCombined ? amountMinor - parkingMinor : amountMinor;
             final providerLabel = shortDisplayName(
-              '${booking['provider_name'] ?? 'Provider'}',
+              '${booking['provider_name'] ?? p['provider_name'] ?? 'Provider'}',
             );
-            final isPaid = p['status'] == 'paid';
+            final status = directPaymentStatusOf(p);
+            final confirmedBoth = status == 'confirmed_by_both';
+            final isConsumer =
+                '${p['consumer_id']}' == c.userId ||
+                '${booking['consumer_id']}' == c.userId;
+            final isProvider =
+                '${p['provider_id']}' == c.userId ||
+                '${booking['provider_id']}' == c.userId;
+            final bookingId = '${p['booking_id'] ?? booking['id'] ?? ''}';
 
             return Column(
               children: [
@@ -128,23 +393,23 @@ class _PaymentPageState extends State<PaymentPage> {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              'Final fee',
+                              'Final fee & payment',
                               style: t.textTheme.titleLarge?.copyWith(
                                 fontWeight: FontWeight.w800,
                               ),
                             ),
                             Text(
-                              p['booking_id'] != null
-                                  ? 'Booking ${bookingCode(p['booking_id'])}'
-                                  : 'Obligation ${identifier(p['id'])}',
+                              bookingId.isNotEmpty
+                                  ? 'Booking ${bookingCode(bookingId)}'
+                                  : 'Record ${identifier(p['id'])}',
                               style: t.textTheme.bodySmall,
                             ),
                           ],
                         ),
                       ),
                       PncBadgePill(
-                        isPaid ? 'Paid ✓' : 'Completed ✓',
-                        tone: PncTone.green,
+                        confirmedBoth ? 'Confirmed ✓' : 'Completed ✓',
+                        tone: confirmedBoth ? PncTone.green : PncTone.amber,
                       ),
                     ],
                   ),
@@ -153,7 +418,7 @@ class _PaymentPageState extends State<PaymentPage> {
                   child: ListView(
                     padding: const EdgeInsets.fromLTRB(18, 8, 18, 24),
                     children: [
-                      // Dark Hub Summary Header Card (Consumer PDF Page 10)
+                      // Dark Hub Summary Header Card
                       Container(
                         padding: const EdgeInsets.all(16),
                         decoration: BoxDecoration(
@@ -168,7 +433,7 @@ class _PaymentPageState extends State<PaymentPage> {
                               children: [
                                 Expanded(
                                   child: Text(
-                                    '${listing['title'] ?? label(p['purpose'])}',
+                                    '${listing['title'] ?? p['listing_title'] ?? label(p['purpose'])}',
                                     style: t.textTheme.titleMedium?.copyWith(
                                       color: Colors.white,
                                       fontWeight: FontWeight.w800,
@@ -176,7 +441,7 @@ class _PaymentPageState extends State<PaymentPage> {
                                   ),
                                 ),
                                 const PncBadgePill(
-                                  'Verified slot',
+                                  'Direct payment',
                                   tone: PncTone.green,
                                 ),
                               ],
@@ -185,7 +450,7 @@ class _PaymentPageState extends State<PaymentPage> {
                             Text(
                               booking.isNotEmpty
                                   ? '${label(listing['service_type'])} · $providerLabel'
-                                  : 'Park N\' Charge · Lahore Pilot',
+                                  : 'Park N\' Charge · Direct participant payment',
                               style: t.textTheme.bodySmall?.copyWith(
                                 color: PncPalette.darkMuted,
                               ),
@@ -221,7 +486,7 @@ class _PaymentPageState extends State<PaymentPage> {
                         ),
                       ),
                       const SizedBox(height: 14),
-                      // FEE BREAKDOWN (PKR) Card
+                      // Accepted booking price card (single accepted rate #21)
                       Card(
                         child: Padding(
                           padding: const EdgeInsets.all(16),
@@ -229,35 +494,16 @@ class _PaymentPageState extends State<PaymentPage> {
                             crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
                               Text(
-                                'FEE BREAKDOWN (PKR)',
+                                'AGREED SERVICE AMOUNT (PKR)',
                                 style: t.textTheme.labelSmall?.copyWith(
                                   letterSpacing: 0.8,
                                   fontWeight: FontWeight.w700,
                                 ),
                               ),
                               const SizedBox(height: 12),
-                              if (isCombined) ...[
-                                _FeeRow(
-                                  'Covered Parking',
-                                  pkrExact(parkingMinor),
-                                ),
-                                const SizedBox(height: 8),
-                                _FeeRow(
-                                  'EV Charger Slot',
-                                  pkrExact(chargerMinor),
-                                ),
-                              ] else
-                                _FeeRow(
-                                  label(p['purpose']),
-                                  pkrExact(amountMinor),
-                                ),
-                              const SizedBox(height: 8),
                               _FeeRow(
-                                'Cancellation fines due',
-                                'Rs 0.00',
-                                valueColor: dark
-                                    ? PncPalette.emeraldBright
-                                    : PncPalette.emeraldDeep,
+                                '${label(listing['service_type'] ?? p['purpose'])} booking',
+                                pkrExact(amountMinor),
                               ),
                               const SizedBox(height: 12),
                               Divider(height: 1, color: accent.hairline),
@@ -270,14 +516,14 @@ class _PaymentPageState extends State<PaymentPage> {
                                           CrossAxisAlignment.start,
                                       children: [
                                         Text(
-                                          'Total payable',
-                                          style:
-                                              t.textTheme.titleMedium?.copyWith(
+                                          'Total agreed',
+                                          style: t.textTheme.titleMedium
+                                              ?.copyWith(
                                             fontWeight: FontWeight.w800,
                                           ),
                                         ),
                                         Text(
-                                          'Locked from booking snapshot',
+                                          'Locked from accepted booking quote',
                                           style: t.textTheme.labelSmall,
                                         ),
                                       ],
@@ -298,53 +544,25 @@ class _PaymentPageState extends State<PaymentPage> {
                           ),
                         ),
                       ),
-                      const SizedBox(height: 16),
-                      if (p['status'] == 'due' && open.isEmpty && !excess) ...[
-                        Text(
-                          'Pay with',
-                          style: t.textTheme.titleMedium?.copyWith(
-                            fontWeight: FontWeight.w800,
-                          ),
+                      const SizedBox(height: 14),
+                      if (bookingId.isNotEmpty)
+                        DirectPaymentConfirmationCard(
+                          bookingId: bookingId,
+                          obligation: p,
+                          isConsumer: isConsumer,
+                          isProvider: isProvider,
                         ),
-                        const SizedBox(height: 10),
-                        _WalletRadioCard(
-                          selected: _selectedWallet == 'jazzcash',
-                          badgeText: 'J',
-                          badgeBg: const Color(0xFF0A1410),
-                          badgeFg: PncPalette.emeraldBright,
-                          title: 'JazzCash',
-                          subtitle:
-                              '03XX-XXXXXXX · ${c.environment == 'live' ? 'Live Gateway' : 'Sandbox Gateway'}',
-                          onTap: () =>
-                              setState(() => _selectedWallet = 'jazzcash'),
-                        ),
-                        const SizedBox(height: 10),
-                        _WalletRadioCard(
-                          selected: _selectedWallet == 'easypaisa',
-                          badgeText: 'e',
-                          badgeBg: PncPalette.emeraldSoftLight,
-                          badgeFg: PncPalette.emeraldDeep,
-                          title: 'Easypaisa',
-                          subtitle:
-                              'Mobile Wallet · ${c.environment == 'live' ? 'Live Gateway' : 'Sandbox Gateway'}',
-                          onTap: () =>
-                              setState(() => _selectedWallet = 'easypaisa'),
-                        ),
+                      if (bookingId.isNotEmpty && isConsumer) ...[
                         const SizedBox(height: 12),
-                        WalletPaymentForm(
-                          obligationId: widget.obligationId,
-                          amountMinor: p['amount_minor'],
-                        ),
-                      ],
-                      if (p['booking_id'] != null) ...[
-                        const SizedBox(height: 12),
-                        // Rate Provider card (Consumer PDF Page 10)
                         Card(
                           child: InkWell(
                             borderRadius: BorderRadius.circular(18),
                             onTap: () => openPage<void>(
                               context,
-                              ReviewPage(bookingId: '${p['booking_id']}'),
+                              ReviewPage(
+                                bookingId: bookingId,
+                                initialRating: _quickStars,
+                              ),
                             ),
                             child: Padding(
                               padding: const EdgeInsets.symmetric(
@@ -355,7 +573,7 @@ class _PaymentPageState extends State<PaymentPage> {
                                 children: [
                                   Expanded(
                                     child: Text(
-                                      'Rate $providerLabel after payment',
+                                      'Rate $providerLabel',
                                       style: t.textTheme.titleSmall?.copyWith(
                                         fontWeight: FontWeight.w700,
                                       ),
@@ -371,7 +589,8 @@ class _PaymentPageState extends State<PaymentPage> {
                                           openPage<void>(
                                             context,
                                             ReviewPage(
-                                              bookingId: '${p['booking_id']}',
+                                              bookingId: bookingId,
+                                              initialRating: i + 1,
                                             ),
                                           );
                                         },
@@ -379,7 +598,7 @@ class _PaymentPageState extends State<PaymentPage> {
                                           i < _quickStars
                                               ? Icons.star_rounded
                                               : Icons.star_outline_rounded,
-                                          size: 20,
+                                          size: 22,
                                           color: const Color(0xFFEAB308),
                                         ),
                                       ),
@@ -391,90 +610,9 @@ class _PaymentPageState extends State<PaymentPage> {
                           ),
                         ),
                       ],
-                      if (excess) ...[
-                        const SizedBox(height: 12),
-                        const Info(
-                          'An excess bank charge is under investigation. It must be resolved before any further payment.',
-                          warning: true,
-                        ),
-                      ],
-                      if (open.isNotEmpty) ...[
-                        const SizedBox(height: 12),
-                        const Info(
-                          'A payment is awaiting gateway verification. Check status before retrying (FR-40).',
-                          warning: true,
-                        ),
-                      ],
-                      for (final a in attempts) ...[
-                        const SizedBox(height: 12),
-                        Card(
-                          child: Padding(
-                            padding: const EdgeInsets.all(16),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              children: [
-                                Row(
-                                  children: [
-                                    Expanded(
-                                      child: Text(
-                                        '${label(a['provider'])} · ${a['reference']}',
-                                        style: t.textTheme.titleSmall?.copyWith(
-                                          fontWeight: FontWeight.w800,
-                                        ),
-                                      ),
-                                    ),
-                                    PncBadgePill(stateText('${a['status']}')),
-                                  ],
-                                ),
-                                const SizedBox(height: 10),
-                                Facts({
-                                  'Amount': pkrExact(a['amount_minor']),
-                                  'Environment': a['environment'],
-                                  'Submitted': dateTimeText(a['created_at']),
-                                  'Bank reference': a['gateway_transaction_id'],
-                                  'Refund':
-                                      stateText('${a['refund_state'] ?? 'none'}'),
-                                }),
-                                if ([
-                                      'initiated',
-                                      'pending',
-                                      'unknown',
-                                    ].contains(a['status']) ||
-                                    a['refund_state'] == 'pending')
-                                  TaskButton(
-                                    label: 'Check gateway result',
-                                    task: (_) async {
-                                      final result = await c.api.edge(
-                                        'payments',
-                                        {
-                                          'action': 'status',
-                                          'attempt_id': a['id'],
-                                        },
-                                      );
-                                      c.changed();
-                                      c.tell(stateText('${result['status']}'));
-                                    },
-                                  ),
-                                if (['paid', 'reversed'].contains(a['status']))
-                                  TaskButton(
-                                    label: 'Save verified receipt',
-                                    outlined: true,
-                                    task: (_) async {
-                                      await saveJson(
-                                        'Park_N_Charge_Receipt_${identifier(a['id'])}.json',
-                                        a,
-                                      );
-                                    },
-                                  ),
-                                reportButton(context, 'payment', '${a['id']}'),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ],
                       const SizedBox(height: 10),
                       Text(
-                        'Receipt issued after verified server callback (FR-39).',
+                        'This record reflects independent participant payment confirmations (FR-43).',
                         textAlign: TextAlign.center,
                         style: t.textTheme.labelSmall,
                       ),
@@ -512,102 +650,11 @@ class _FeeRow extends StatelessWidget {
   }
 }
 
-class _WalletRadioCard extends StatelessWidget {
-  final bool selected;
-  final String badgeText;
-  final Color badgeBg;
-  final Color badgeFg;
-  final String title;
-  final String subtitle;
-  final VoidCallback onTap;
-
-  const _WalletRadioCard({
-    required this.selected,
-    required this.badgeText,
-    required this.badgeBg,
-    required this.badgeFg,
-    required this.title,
-    required this.subtitle,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final t = Theme.of(context);
-    final accent = PncAccentTheme.of(context);
-    final dark = t.brightness == Brightness.dark;
-    return Material(
-      color: selected
-          ? (dark ? PncPalette.emeraldSoftDark : const Color(0xFFF2FCF6))
-          : t.colorScheme.surface,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(16),
-        side: BorderSide(
-          color: selected ? PncPalette.emerald : accent.hairline,
-          width: selected ? 1.5 : 1,
-        ),
-      ),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(16),
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.all(14),
-          child: Row(
-            children: [
-              Container(
-                width: 42,
-                height: 42,
-                decoration: BoxDecoration(
-                  color: badgeBg,
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                alignment: Alignment.center,
-                child: Text(
-                  badgeText,
-                  style: TextStyle(
-                    color: badgeFg,
-                    fontSize: 19,
-                    fontWeight: FontWeight.w900,
-                  ),
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      title,
-                      style: t.textTheme.titleSmall?.copyWith(
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-                    Text(subtitle, style: t.textTheme.bodySmall),
-                  ],
-                ),
-              ),
-              Icon(
-                selected
-                    ? Icons.check_circle_rounded
-                    : Icons.radio_button_unchecked,
-                color: selected
-                    ? PncPalette.emerald
-                    : t.colorScheme.onSurfaceVariant,
-                size: 23,
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
 class RestrictionsPage extends StatelessWidget {
   const RestrictionsPage({super.key});
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Cancellation meter & appeals')),
+    appBar: AppBar(title: const Text('Account status & restrictions')),
     body: QueryView(
       action: 'restrictions',
       builder: (context, value) {
@@ -625,36 +672,21 @@ class RestrictionsPage extends StatelessWidget {
                     Row(
                       children: [
                         Text(
-                          'Three-strike meter (FR-33)',
+                          'Account standing',
                           style: t.textTheme.titleMedium?.copyWith(
                             fontWeight: FontWeight.w800,
                           ),
                         ),
                         const Spacer(),
                         PncBadgePill(
-                          '$strikes / 3 strikes',
-                          tone: strikes >= 3
-                              ? PncTone.red
-                              : strikes > 0
-                                  ? PncTone.amber
-                                  : PncTone.green,
+                          c.restricted ? 'Restricted' : 'Active',
+                          tone: c.restricted ? PncTone.red : PncTone.green,
                         ),
                       ],
                     ),
-                    const SizedBox(height: 12),
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(99),
-                      child: LinearProgressIndicator(
-                        value: (strikes / 3).clamp(0.0, 1.0),
-                        minHeight: 8,
-                        color: strikes >= 3
-                            ? PncPalette.redInk
-                            : PncPalette.emerald,
-                      ),
-                    ),
                     const SizedBox(height: 10),
                     Text(
-                      'Three consecutive qualifying cancellations of confirmed bookings pause new bookings until a verified fine payment or approved appeal clears it.',
+                      'Consecutive cancellation count: $strikes / 3. Administrators may suspend or reinstate accounts with a recorded reason.',
                       style: t.textTheme.bodySmall,
                     ),
                   ],
@@ -665,7 +697,7 @@ class RestrictionsPage extends StatelessWidget {
               const EmptyState(
                 title: 'Account in good standing',
                 message:
-                    'You have no active restrictions. Any cancellation restriction or appeal history will appear here.',
+                    'You have no active restrictions or suspensions. Any administrative action will appear here.',
                 icon: Icons.verified_user_outlined,
               ),
             for (final r in records(value))
@@ -688,18 +720,6 @@ class RestrictionsPage extends StatelessWidget {
                             ? '—'
                             : dateTimeText(r['cleared_at']),
                       }),
-                      if (object(r['fine']).isNotEmpty)
-                        FilledButton(
-                          onPressed: () => openPage<void>(
-                            context,
-                            PaymentPage(
-                              obligationId: '${object(r['fine'])['id']}',
-                            ),
-                          ),
-                          child: Text(
-                            'Pay cancellation fine · ${pkrExact(object(r['fine'])['amount_minor'])}',
-                          ),
-                        ),
                       for (final a in records(r['appeals'])) ...[
                         const SizedBox(height: 10),
                         PncBadgePill(
@@ -727,7 +747,7 @@ class RestrictionsPage extends StatelessWidget {
                           onPressed: () => openPage<void>(
                             context,
                             CommandForm(
-                              title: 'Appeal cancellation restriction',
+                              title: 'Appeal restriction',
                               action: 'submit_appeal',
                               extra: {'restriction_id': r['id']},
                               fields: const [

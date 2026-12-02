@@ -64,13 +64,11 @@ class _AuthPageState extends State<AuthPage> {
   GlobalKey<FormState> form = GlobalKey<FormState>();
   final firstName = TextEditingController(),
       lastName = TextEditingController(),
-      phone = TextEditingController(),
       cnic = TextEditingController(),
       email = TextEditingController(),
       password = TextEditingController(),
       otp = TextEditingController();
   String mode = 'login'; // 'login' | 'signup' | 'verify_otp' | 'reset'
-  String? gender;
   bool accepted = false, obscure = true, keepSignedIn = true;
   String? sent;
 
@@ -97,7 +95,6 @@ class _AuthPageState extends State<AuthPage> {
   void dispose() {
     firstName.dispose();
     lastName.dispose();
-    phone.dispose();
     cnic.dispose();
     email.dispose();
     password.dispose();
@@ -386,37 +383,6 @@ class _AuthPageState extends State<AuthPage> {
                                           ),
                                           const SizedBox(height: 12),
                                           TextFormField(
-                                            key: const ValueKey('auth-phone'),
-                                            controller: phone,
-                                            keyboardType: TextInputType.phone,
-                                            autofillHints: const [
-                                              AutofillHints.telephoneNumber,
-                                            ],
-                                            textInputAction:
-                                                TextInputAction.next,
-                                            decoration: InputDecoration(
-                                              hintText: l10n.pick(
-                                                'Phone (+92 300 1234567)',
-                                                'فون نمبر (+92 300 1234567)',
-                                              ),
-                                              prefixIcon: const Icon(
-                                                Icons.phone_outlined,
-                                                size: 19,
-                                              ),
-                                            ),
-                                            validator: (v) {
-                                              final digits = (v ?? '')
-                                                  .replaceAll(
-                                                    RegExp(r'[^0-9]'),
-                                                    '',
-                                                  );
-                                              return digits.length < 10
-                                                  ? 'Enter a valid phone number.'
-                                                  : null;
-                                            },
-                                          ),
-                                          const SizedBox(height: 12),
-                                          TextFormField(
                                             key: const ValueKey('auth-cnic'),
                                             controller: cnic,
                                             keyboardType: TextInputType.number,
@@ -442,46 +408,6 @@ class _AuthPageState extends State<AuthPage> {
                                                   ? 'Enter a valid 13-digit CNIC.'
                                                   : null;
                                             },
-                                          ),
-                                          const SizedBox(height: 12),
-                                          DropdownButtonFormField<String>(
-                                            key: const ValueKey('auth-gender'),
-                                            initialValue: gender,
-                                            decoration: InputDecoration(
-                                              hintText: l10n.pick(
-                                                'Gender',
-                                                'جنس',
-                                              ),
-                                              prefixIcon: const Icon(
-                                                Icons.wc_rounded,
-                                                size: 19,
-                                              ),
-                                            ),
-                                            items: const [
-                                              DropdownMenuItem(
-                                                value: 'male',
-                                                child: Text('Male'),
-                                              ),
-                                              DropdownMenuItem(
-                                                value: 'female',
-                                                child: Text('Female'),
-                                              ),
-                                              DropdownMenuItem(
-                                                value: 'other',
-                                                child: Text('Other'),
-                                              ),
-                                              DropdownMenuItem(
-                                                value: 'prefer_not_to_say',
-                                                child: Text(
-                                                  'Prefer not to say',
-                                                ),
-                                              ),
-                                            ],
-                                            onChanged: (v) =>
-                                                setState(() => gender = v),
-                                            validator: (v) => v == null
-                                                ? 'Select your gender.'
-                                                : null,
                                           ),
                                           const SizedBox(height: 14),
                                         ],
@@ -703,12 +629,10 @@ class _AuthPageState extends State<AuthPage> {
                                                     firstName.text.trim(),
                                                 'last_name':
                                                     lastName.text.trim(),
-                                                'phone': phone.text.trim(),
                                                 'cnic': cnic.text.trim(),
-                                                'gender': gender,
                                                 'terms_accepted': true,
-                                                'terms_version': '2026-10-06',
-                                                'privacy_version': '2026-10-06',
+                                                'terms_version': '2026-12-02',
+                                                'privacy_version': '2026-12-02',
                                               },
                                               emailRedirectTo: authRedirectUrl,
                                             );
@@ -743,6 +667,8 @@ class _AuthPageState extends State<AuthPage> {
                                               );
                                             }
                                           } else {
+                                            await SecureSessionStorage
+                                                .setPersistToDisk(keepSignedIn);
                                             await auth.signInWithPassword(
                                               email: email.text.trim(),
                                               password: password.text,
@@ -818,7 +744,7 @@ class _AuthPageState extends State<AuthPage> {
                             for (final bullet in const [
                               'Reserve parking, charging, or both in one booking',
                               'Time-based PKR pricing — pay after completion',
-                              'Pay securely via JazzCash or Easypaisa',
+                              'Pay the provider directly — both confirm in-app',
                             ])
                               Padding(
                                 padding: const EdgeInsets.only(bottom: 8),

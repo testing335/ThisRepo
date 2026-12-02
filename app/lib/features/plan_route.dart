@@ -44,6 +44,8 @@ class _PlanRoutePageState extends State<PlanRoutePage> {
   List<GeoPoint> _routePoints = [];
   double _routeDistanceKm = 0;
   int _routeDurationMin = 0;
+  bool _usingFallbackRoute = true;
+  String? _routeError;
 
   @override
   void didChangeDependencies() {
@@ -159,6 +161,8 @@ class _PlanRoutePageState extends State<PlanRoutePage> {
 
     setState(() {
       _loadingRoute = true;
+      _usingFallbackRoute = true;
+      _routeError = null;
       _routePoints = _interpolateCurve(waypoints);
       _routeDistanceKm = fallbackKm;
       _routeDurationMin = fallbackMin;
@@ -168,7 +172,11 @@ class _PlanRoutePageState extends State<PlanRoutePage> {
       if (widget.routeLoader != null) {
         final loaded = await widget.routeLoader!(waypoints);
         if (mounted && loaded.length > 1) {
-          setState(() => _routePoints = loaded);
+          setState(() {
+            _routePoints = loaded;
+            _usingFallbackRoute = false;
+            _routeError = null;
+          });
         }
         return;
       }
@@ -179,10 +187,23 @@ class _PlanRoutePageState extends State<PlanRoutePage> {
       final resp = await http
           .get(uri, headers: {'User-Agent': MapSettings.userAgent})
           .timeout(const Duration(seconds: 6));
-      if (!mounted || resp.statusCode != 200) return;
+      if (!mounted) return;
+      if (resp.statusCode != 200) {
+        setState(
+          () => _routeError =
+              'Road routing unavailable (HTTP ${resp.statusCode}). Showing straight-line estimate.',
+        );
+        return;
+      }
       final body = object(jsonDecode(resp.body));
       final routes = records(body['routes']);
-      if (routes.isEmpty) return;
+      if (routes.isEmpty) {
+        setState(
+          () => _routeError =
+              'No road itinerary returned. Showing straight-line estimate.',
+        );
+        return;
+      }
       final route = routes.first;
       final coords = object(route['geometry'])['coordinates'];
       final pts = <GeoPoint>[];
@@ -200,12 +221,19 @@ class _PlanRoutePageState extends State<PlanRoutePage> {
       if (pts.length > 1 && mounted) {
         setState(() {
           _routePoints = pts;
+          _usingFallbackRoute = false;
+          _routeError = null;
           if (distMeters > 0) _routeDistanceKm = distMeters / 1000.0;
           if (durSecs > 0) _routeDurationMin = math.max(1, (durSecs / 60).round());
         });
       }
     } catch (_) {
-      /* Keep instant interpolated blue route fallback when offline or in tests. */
+      if (mounted) {
+        setState(
+          () => _routeError =
+              'Could not reach road routing service. Showing straight-line fallback estimate.',
+        );
+      }
     } finally {
       if (mounted) setState(() => _loadingRoute = false);
     }
@@ -669,14 +697,18 @@ class _PlanRoutePageState extends State<PlanRoutePage> {
                                 fontSize: 12.5,
                               ),
                               children: [
-                                const TextSpan(
-                                  text: 'Full blue route: ',
-                                  style: TextStyle(fontWeight: FontWeight.w800),
+                                TextSpan(
+                                  text: _usingFallbackRoute
+                                      ? 'Straight-line estimate: '
+                                      : 'Full blue route: ',
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w800,
+                                  ),
                                 ),
                                 TextSpan(
                                   text: _loadingRoute && _routeDistanceKm == 0
                                       ? 'Calculating…'
-                                      : '$_routeDurationMin min · ~${_routeDistanceKm.toStringAsFixed(1)} km',
+                                      : '$_routeDurationMin min · ~${_routeDistanceKm.toStringAsFixed(1)} km${_usingFallbackRoute ? ' (fallback)' : ''}',
                                   style: const TextStyle(color: Colors.white70),
                                 ),
                               ],
@@ -695,6 +727,17 @@ class _PlanRoutePageState extends State<PlanRoutePage> {
                       ),
                     ),
                   ),
+                  if (_routeError != null) ...[
+                    const SizedBox(height: 10),
+                    Info(_routeError!, warning: true),
+                    Align(
+                      alignment: Alignment.centerRight,
+                      child: TextButton(
+                        onPressed: _recalculateBlueRoute,
+                        child: const Text('Retry route'),
+                      ),
+                    ),
+                  ],
                   const SizedBox(height: 16),
 
                   // CHARGERS ALONG YOUR ROUTE header
@@ -763,10 +806,18 @@ class _PlanRoutePageState extends State<PlanRoutePage> {
                 key: const ValueKey('plan-route-continue'),
                 onPressed: selected == null
                     ? null
-                    : () => openPage<void>(
+                    : () {
+                        final flow = AppScope.of(context).bookingFlow;
+                        openPage<void>(
                           context,
-                          ListingPage(id: '${selected['id']}'),
-                        ),
+                          ListingPage(
+                            id: '${selected['id']}',
+                            initialVehicleId: flow.selectedVehicleId,
+                            initialStart: flow.slotStart,
+                            initialDurationMinutes: flow.durationMinutes,
+                          ),
+                        );
+                      },
                 child: Text(
                   selected == null
                       ? 'Select a stop to continue'

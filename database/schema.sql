@@ -31,7 +31,7 @@ create table private.policy_versions (
  holds_enabled boolean not null default true, reminder_minutes integer not null default 30 check(reminder_minutes between 1 and 1440),
  unpaid_blocks_new boolean not null default false, emergency_exemptions boolean not null default true,
  turnaround_minutes integer not null default 0 check(turnaround_minutes between 0 and 120),
- terms_version text not null default '2026-10-06', privacy_version text not null default '2026-10-06',
+ terms_version text not null default '2026-12-02', privacy_version text not null default '2026-12-02',
  verification_retention_days integer not null default 90 check(verification_retention_days between 1 and 3650),
  chat_retention_days integer not null default 180 check(chat_retention_days between 1 and 3650),
  record_retention_days integer not null default 365 check(record_retention_days between 30 and 3650),
@@ -48,6 +48,7 @@ create table private.provider_applications (
  permission_description text not null check(length(permission_description) between 10 and 4000),
  liability_consent boolean not null default false, liability_consent_at timestamptz, liability_version text,
  status text not null default 'draft' check(status in ('draft','pending','approved','changes_requested','rejected','suspended')),
+ previous_status text check(previous_status is null or previous_status in ('draft','pending','approved','changes_requested','rejected')),
  feedback text, revision integer not null default 1, submitted_at timestamptz, reviewed_by uuid references private.profiles(id),
  created_at timestamptz not null default now(), updated_at timestamptz not null default now()
 );
@@ -75,7 +76,7 @@ create table private.blackouts (
 create index blackouts_interval_idx on private.blackouts(resource_id,starts_at,ends_at);
 create table private.listings (
  id uuid primary key default gen_random_uuid(), owner_id uuid not null references private.profiles(id),
- active boolean not null default false, archived boolean not null default false, approved_revision_id uuid,
+ active boolean not null default false, paused_by_owner boolean not null default false, archived boolean not null default false, approved_revision_id uuid,
  created_at timestamptz not null default now(), updated_at timestamptz not null default now()
 );
 create table private.listing_revisions (
@@ -155,6 +156,11 @@ create table private.obligations (
  booking_id uuid unique references private.bookings(id), restriction_id uuid unique references private.restrictions(id),
  purpose text not null check(purpose in ('service','fine')), amount_minor bigint not null check(amount_minor>0),
  currency text not null default 'PKR' check(currency='PKR'), fee_basis_points integer not null check(fee_basis_points between 0 and 10000),
+ payment_mode text not null default 'direct' check(payment_mode in ('direct','gateway')),
+ consumer_confirmed boolean, consumer_confirmed_at timestamptz, consumer_confirmed_by uuid references private.profiles(id),
+ consumer_payment_note text check(consumer_payment_note is null or length(consumer_payment_note)<=200),
+ provider_confirmed boolean, provider_confirmed_at timestamptz, provider_confirmed_by uuid references private.profiles(id),
+ provider_payment_note text check(provider_payment_note is null or length(provider_payment_note)<=200),
  status text not null default 'due' check(status in ('due','paid','waived','reversed')), paid_at timestamptz,
  created_at timestamptz not null default now(),
  check((purpose='service' and booking_id is not null and provider_id is not null and restriction_id is null) or
@@ -210,7 +216,7 @@ create table private.messages (
 create index messages_thread_idx on private.messages(conversation_id,created_at desc);
 create table private.cases (
  id uuid primary key default gen_random_uuid(), reporter_id uuid not null references private.profiles(id),
- entity_type text not null check(entity_type in ('listing','booking','review','message','payment','completion','account')),
+ entity_type text not null check(entity_type in ('listing','booking','review','message','conversation','payment','completion','account')),
  entity_id uuid not null, category text not null check(length(category) between 2 and 80), explanation text not null check(length(explanation) between 10 and 4000),
  status text not null default 'open' check(status in ('open','investigating','resolved','dismissed')),
  assigned_to uuid references private.profiles(id), resolution text, created_at timestamptz not null default now(), resolved_at timestamptz
@@ -223,7 +229,7 @@ create table private.files (
  category text not null check(category in ('identity','resource','permission','supporting','photo')),
  path text not null unique, mime_type text not null check(mime_type in ('image/jpeg','image/png','application/pdf')),
  size_bytes integer not null check(size_bytes between 1 and 10485760), sha256 text not null check(length(sha256)=64),
- scan_status text not null check(scan_status in ('clean','rejected')), superseded_at timestamptz, removed_at timestamptz,
+ scan_status text not null check(scan_status in ('clean','rejected')), superseded_at timestamptz, purge_claimed_at timestamptz, removed_at timestamptz,
  created_at timestamptz not null default now()
 );
 create table private.favourites (user_id uuid not null references private.profiles(id), listing_id uuid not null references private.listings(id), created_at timestamptz not null default now(), primary key(user_id,listing_id));
@@ -239,7 +245,8 @@ create table public.pnc_events (
 );
 create index pnc_events_user_idx on public.pnc_events(user_id,created_at desc);
 create table private.push_outbox (id uuid primary key default gen_random_uuid(), event_id uuid not null unique references public.pnc_events(id),
- state text not null default 'pending' check(state in ('pending','leased','delivered','failed')), attempts integer not null default 0,
+ state text not null default 'pending' check(state in ('pending','leased','delivered','skipped','failed')), attempts integer not null default 0,
+ delivered_tokens text[] not null default '{}',
  available_at timestamptz not null default now(), lease_until timestamptz, last_error text, created_at timestamptz not null default now());
 create table private.reminders (booking_id uuid primary key references private.bookings(id), due_at timestamptz not null, delivered_at timestamptz);
 create table private.audit (
@@ -279,9 +286,18 @@ create trigger protect_provider_revisions before update or delete on private.pro
 
 create function private.auth_profile_created() returns trigger language plpgsql security definer set search_path='' as $$
 #variable_conflict use_column
+declare expected_terms text; expected_privacy text; submitted_terms text; submitted_privacy text;
 begin
- if new.raw_user_meta_data->>'terms_accepted' is distinct from 'true' or new.raw_user_meta_data->>'terms_version' is distinct from '2026-10-06' then
-  raise exception 'TERMS_REQUIRED: Accept the current terms and privacy notice.';
+ select terms_version, privacy_version into expected_terms, expected_privacy
+  from private.policy_versions where approved and effective_at<=now() order by effective_at desc, revision desc limit 1;
+ expected_terms := coalesce(expected_terms, '2026-12-02');
+ expected_privacy := coalesce(expected_privacy, '2026-12-02');
+ submitted_terms := nullif(trim(coalesce(new.raw_user_meta_data->>'terms_version', '')), '');
+ submitted_privacy := nullif(trim(coalesce(new.raw_user_meta_data->>'privacy_version', '')), '');
+ if new.raw_user_meta_data->>'terms_accepted' is distinct from 'true'
+    or submitted_terms is distinct from expected_terms
+    or submitted_privacy is distinct from expected_privacy then
+  raise exception 'TERMS_REQUIRED: Accept the current terms (%) and privacy notice (%).', expected_terms, expected_privacy;
  end if;
  insert into private.profiles(id,display_name,first_name,last_name,phone,cnic,gender,terms_version,privacy_version)
  values(
@@ -292,9 +308,9 @@ begin
   left(nullif(trim(new.raw_user_meta_data->>'phone'),''),30),
   left(nullif(trim(new.raw_user_meta_data->>'cnic'),''),25),
   case when new.raw_user_meta_data->>'gender' in ('male','female','other','prefer_not_to_say') then new.raw_user_meta_data->>'gender' else null end,
-  '2026-10-06','2026-10-06'
+  submitted_terms, submitted_privacy
  );
- insert into private.audit(actor_id,action,entity_type,entity_id,detail) values(new.id,'account.register','account',new.id,jsonb_build_object('terms_version','2026-10-06'));
+ insert into private.audit(actor_id,action,entity_type,entity_id,detail) values(new.id,'account.register','account',new.id,jsonb_build_object('terms_version',submitted_terms,'privacy_version',submitted_privacy));
  return new;
 end $$;
 revoke all on function private.auth_profile_created() from public,anon,authenticated;

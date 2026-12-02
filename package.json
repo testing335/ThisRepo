@@ -3,6 +3,6 @@
   "private":true,
   "type":"module",
   "version":"1.0.0",
-  "scripts":{"test":"node --test backend/test/*.test.js","check":"node scripts/verify-source.mjs"},
-  "engines":{"node":">=22"}
+  "scripts":{"test":"node --experimental-strip-types --test backend/test/*.test.js","check":"node scripts/verify-source.mjs"},
+  "engines":{"node":">=22.6.0"}
 }

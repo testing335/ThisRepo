@@ -8,9 +8,12 @@ begin
   insert into private.policy_versions(
    approved,fee_basis_points,cancellation_fine_minor,hold_minutes,holds_enabled,
    reminder_minutes,unpaid_blocks_new,emergency_exemptions,turnaround_minutes,
+   terms_version,privacy_version,
    verification_retention_days,chat_retention_days,record_retention_days,reason)
-  values(true,500,20000,30,true,30,false,true,0,90,180,365,
-   'Provisional defaults authorised by the service owner on 2026-10-07. Provider service fee 5 percent; fine PKR 200 after three qualifying consecutive cancellations. Later changes are versioned.')
+  values(true,0,20000,30,true,30,false,true,0,
+   '2026-12-02','2026-12-02',
+   90,180,365,
+   'Direct-payment baseline authorised on 2026-12-02. Consumers pay providers directly after completion and both confirm independently. Later changes are versioned.')
   returning * into seeded;
   perform private.audit_event(null,'policy.initial_defaults_authorised','policy',seeded.id,
    jsonb_build_object('revision',seeded.revision,'fee_basis_points',500,'cancellation_fine_minor',20000,'approval_source','service-owner instruction 2026-10-07'));

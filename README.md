@@ -14,18 +14,18 @@ Download **park-n-charge-staging-debug-apk** from that run's Artifacts section a
 
 - Accounts/recovery, vehicles, preferences, consent, role switching and account/data requests.
 - Provider evidence and independent review; parking, charging and combined listings; capacity, schedules, blackouts and versioned prices.
-- Guided iOS-inspired consumer booking flow (deep teal, warm off-white, restrained lime accents) with persisted English / Urdu (`Eng | اردو`) RTL switching and a top-right menu drawer that preserves booking progress.
-- Google Maps (`google_maps_flutter`) route discovery with Apple Maps-inspired muted styling, compact rounded pointer markers, iOS-style booking bottom sheet with snapping duration slider, optional GPS/manual route entry, and unavailable-map recovery. Configure `GOOGLE_MAPS_ANDROID_KEY` in `app/config.json` (see [docs/MAPS.md](docs/MAPS.md)).
-- Immutable server quotes, booking requests/decisions (`Awaiting provider approval` vs `Confirmed`), server-enforced temporary private booking chat that locks for both participants once closed, post-booking issue reporting via Profile → Booking history, cancellation strikes/fines/appeals, and completion/disputes.
-- Guarded payment/reconciliation adapters, receipts, fees, earnings and settlement verification. Real merchant contracts and credentials remain missing; automatic payout initiation is not implemented.
-- Private chat/moderation, reviews, reports, durable inbox and optional push worker. Firebase push is disabled in the supplied staging build.
+- Guided consumer and provider booking flows (emerald/obsidian light & dark themes) with persisted English / Urdu (`Eng | اردو`) RTL switching, 3-pill profile/settings drawer, and Plan-a-Route corridor stop selection.
+- MapLibre (`maplibre: ^0.4.0`) vector map discovery using OpenFreeMap styles (zero API key required), compact price markers, route-planning blue polyline with labelled fallback, optional GPS/manual location entry, and unavailable-map recovery.
+- Immutable server quotes with explicit price-change confirmation, pooled resource capacity, booking requests/decisions (`Awaiting provider approval` vs `Confirmed`), server-enforced temporary private booking chat with pagination and message/conversation reporting, completion & coordinated disputes, and post-completion direct payments with independent dual participant confirmations (7-state status model).
+- Admin workspace with MFA gate, provider/listing review, account suspension/reinstatement preserving prior verification state, scheduled future policy versions, and period-accurate pilot metrics.
+- Private chat/moderation, reviews, reports, durable inbox and optional push worker with per-device retry tracking. Firebase push is disabled in the supplied staging build.
 - Light/dark/system themes and an administrator workspace with a web build path.
 
 These features have source implementations; complete live acceptance is still pending. The [feature audit](docs/FEATURE_STATUS.md) explains the limits.
 
 ## Build a normal checkout
 
-Use Flutter **3.47.6** (Dart 3.13), Java 17, Android SDK, Node **24.19.0** and Python 3. Docker and Supabase CLI **2.120.0** are required for isolated database/Edge tests. CI runs directly on this checkout; source ZIP extraction is unnecessary.
+Use Flutter **3.47.6** (Dart 3.13), Java 21 (required by MapLibre 0.4.0), Android SDK, Node **22.6+ / 24.19.0** and Python 3. Docker and Supabase CLI **2.120.0** are required for isolated database/Edge tests. CI runs directly on this checkout; source ZIP extraction is unnecessary.
 
 ```sh
 npm test

@@ -25,15 +25,13 @@ if [[ ! -f supabase/.pnc-initial-migration ]]; then
   printf '%s\n' "$task_migration" > supabase/.pnc-initial-migration
   fi
 fi
-# Older installations reuse the original hosted schema. Give the new internal
-# helpers their own CLI-created migration instead of rewriting that history.
-task_retention_migration="$(find supabase/migrations -maxdepth 1 -name '*_protect_related_retention_evidence.sql' -type f | sort | tail -n 1)"
+# Retention helpers and audit remediation live in the committed deterministic
+# forward migration (*_audit_remediation_and_direct_pay.sql) so fresh checkouts
+# never diverge in migration history (#44).
+task_retention_migration="$(find supabase/migrations -maxdepth 1 \( -name '*_audit_remediation_and_direct_pay.sql' -o -name '*_protect_related_retention_evidence.sql' \) -type f | sort | tail -n 1)"
 if [[ -z "$task_retention_migration" ]]; then
-  supabase migration new --help >/dev/null
-  supabase migration new protect_related_retention_evidence
-  task_retention_migration="$(find supabase/migrations -maxdepth 1 -name '*_protect_related_retention_evidence.sql' -type f | sort | tail -n 1)"
-  [[ -n "$task_retention_migration" ]] || { echo 'The CLI did not create the retention migration.' >&2; exit 1; }
-  python3 scripts/assemble-retention-upgrade.py "$task_retention_migration"
+  echo 'Expected committed forward migration (*_audit_remediation_and_direct_pay.sql) is missing.' >&2
+  exit 1
 fi
 python3 scripts/configure-supabase.py
 echo 'Backend project prepared. Review the generated migration before applying it.'

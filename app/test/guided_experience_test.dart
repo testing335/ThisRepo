@@ -270,7 +270,7 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('listing-continue-btn')));
       await tester.pumpAndSettle();
       expect(find.text('Request your slot'), findsOneWidget);
-      expect(find.text('Send booking request'), findsOneWidget);
+      expect(find.text('Get confirmed quote'), findsOneWidget);
     },
   );
 
@@ -364,7 +364,7 @@ void main() {
         find.text('Current location → Service → Destination'),
         findsOneWidget,
       );
-      expect(find.textContaining('Full blue route:'), findsOneWidget);
+      expect(find.textContaining('Straight-line estimate:'), findsOneWidget);
       expect(find.text('Stop added ✓'), findsOneWidget);
       expect(find.text('CHARGERS ALONG YOUR ROUTE'), findsOneWidget);
       expect(find.byType(PncMap), findsOneWidget);

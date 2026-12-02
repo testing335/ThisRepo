@@ -75,6 +75,70 @@ String dateTimeText(dynamic utc) {
   return '${d.day} ${months[d.month - 1]} ${d.year}, ${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')} PKT';
 }
 
+/// Formats a Karachi calendar date as Today / Tomorrow / "D Mon" (#24).
+String karachiDayLabel(dynamic utc) {
+  if (utc == null) return '—';
+  final d = utc is DateTime
+      ? utc.toUtc().add(const Duration(hours: 5))
+      : karachiDate(utc);
+  final now = karachiNow();
+  final today = DateTime.utc(now.year, now.month, now.day);
+  final target = DateTime.utc(d.year, d.month, d.day);
+  final diff = target.difference(today).inDays;
+  if (diff == 0) return 'Today';
+  if (diff == 1) return 'Tomorrow';
+  const months = [
+    'Jan',
+    'Feb',
+    'Mar',
+    'Apr',
+    'May',
+    'Jun',
+    'Jul',
+    'Aug',
+    'Sep',
+    'Oct',
+    'Nov',
+    'Dec',
+  ];
+  return d.year == now.year
+      ? '${d.day} ${months[d.month - 1]}'
+      : '${d.day} ${months[d.month - 1]} ${d.year}';
+}
+
+/// Computes the 7-state direct-payment confirmation status (#65).
+String directPaymentStatusOf(Json obligation) {
+  final c = obligation['consumer_confirmed'];
+  final p = obligation['provider_confirmed'];
+  if (c == true && p == true) return 'confirmed_by_both';
+  if (c == false && p == false) return 'both_report_unpaid';
+  if ((c == true && p == false) || (c == false && p == true)) {
+    return 'disagreement';
+  }
+  if (c == true && p == null) return 'consumer_reported_paid';
+  if (c == null && p == true) return 'provider_reported_received';
+  if ((c == false && p == null) || (c == null && p == false)) {
+    return 'one_reports_unpaid';
+  }
+  final explicit = '${obligation['confirmation_status'] ?? ''}';
+  if (explicit.isNotEmpty) return explicit;
+  if ('${obligation['status']}' == 'paid' &&
+      '${obligation['payment_mode']}' == 'gateway') {
+    return 'confirmed_by_both';
+  }
+  return 'awaiting_confirmations';
+}
+
+String directPaymentStatusLabel(String status) => switch (status) {
+  'confirmed_by_both' => 'Payment confirmed by both',
+  'consumer_reported_paid' => 'Consumer reports paid · awaiting provider',
+  'provider_reported_received' => 'Provider reports receipt · awaiting consumer',
+  'both_report_unpaid' => 'Both report unpaid',
+  'disagreement' => 'Payment reports disagree',
+  'one_reports_unpaid' => 'One reports unpaid · awaiting the other',
+  _ => 'Awaiting payment confirmations',
+};
+
 String newId() {
   final random = Random.secure();
   final bytes = List<int>.generate(16, (_) => random.nextInt(256));

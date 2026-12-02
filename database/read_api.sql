@@ -48,14 +48,23 @@ begin
  when 'listing' then
   select * into l from private.listings where id=target;
   if l.id is null or l.approved_revision_id is null or (not private.listing_eligible(l) and l.owner_id<>u and not exists(select 1 from private.favourites where user_id=u and listing_id=l.id)) then raise exception 'LISTING_NOT_FOUND: The listing is unavailable.'; end if;
+  begins:=(data->>'starts_at')::timestamptz; ends:=(data->>'ends_at')::timestamptz;
+  if (begins is not null and ends is not null) and (begins<=now() or begins>=ends or ends-begins>interval '7 days') then begins:=null; ends:=null; end if;
   result:=private.listing_json(l)||jsonb_build_object('saved',exists(select 1 from private.favourites where user_id=u and listing_id=l.id),
    'access_summary',(select access_instructions from private.listing_revisions where id=l.approved_revision_id),
+   'interval_evaluated',begins is not null and ends is not null,
+   'resources',coalesce((select jsonb_agg(jsonb_build_object('id',s.id,'label',s.label,'kind',s.kind,'capacity',s.capacity,'connector',s.connector,'power_kw',s.power_kw,'opening',s.opening,
+     'occupied_capacity',case when begins is not null and ends is not null then private.peak_occupancy(s.id,begins,ends+(coalesce((select turnaround_minutes from private.policy_versions where approved and effective_at<=now() order by effective_at desc,revision desc limit 1),0)*interval '1 minute')) else null end,
+     'remaining_capacity',case when begins is not null and ends is not null then greatest(0,s.capacity-private.peak_occupancy(s.id,begins,ends+(coalesce((select turnaround_minutes from private.policy_versions where approved and effective_at<=now() order by effective_at desc,revision desc limit 1),0)*interval '1 minute'))) else null end,
+     'open_for_interval',case when begins is not null and ends is not null then private.resource_open(s.id,begins,ends) else null end))
+    from private.listing_resources q join private.resources s on s.id=q.resource_id where q.revision_id=l.approved_revision_id),'[]'::jsonb),
    'reviews',coalesce((select jsonb_agg(to_jsonb(x)-'consumer_id'-'booking_id'||jsonb_build_object('consumer_name',(select display_name from private.profiles where id=x.consumer_id))) from (select * from private.reviews where provider_id=l.owner_id and published order by created_at desc limit 20) x),'[]'::jsonb));
  when 'provider_public' then
   if not exists(select 1 from private.provider_applications where user_id=target and status='approved') then raise exception 'PROVIDER_NOT_FOUND: The public provider is unavailable.'; end if;
   select jsonb_build_object('id',p.id,'display_name',p.display_name,'city',p.city,
    'rating',coalesce((select round(avg(rating),2) from private.reviews where provider_id=p.id and published),0),'review_count',(select count(*) from private.reviews where provider_id=p.id and published),
-   'listings',coalesce((select jsonb_agg(private.listing_json(l)) from private.listings l where l.owner_id=p.id and private.listing_eligible(l)),'[]'::jsonb)) into result from private.profiles p where p.id=target;
+   'listings',coalesce((select jsonb_agg(private.listing_json(l)) from private.listings l where l.owner_id=p.id and private.listing_eligible(l)),'[]'::jsonb),
+   'reviews',coalesce((select jsonb_agg(to_jsonb(x)-'consumer_id'-'booking_id'||jsonb_build_object('consumer_name',(select display_name from private.profiles where id=x.consumer_id))) from (select * from private.reviews where provider_id=p.id and published order by created_at desc limit 20) x),'[]'::jsonb)) into result from private.profiles p where p.id=target;
  when 'favourites' then select coalesce(jsonb_agg(private.listing_json(l) order by f.created_at desc),'[]'::jsonb) into result from private.favourites f join private.listings l on l.id=f.listing_id where f.user_id=u;
  when 'bookings','provider_bookings' then
   select coalesce(jsonb_agg(private.booking_json(x,u) order by x.created_at desc),'[]'::jsonb) into result from (
@@ -73,7 +82,13 @@ begin
   select coalesce(jsonb_agg(to_jsonb(r)||jsonb_build_object('fine',(select to_jsonb(o)-'fee_basis_points' from private.obligations o where o.restriction_id=r.id),
    'appeals',coalesce((select jsonb_agg(to_jsonb(a)||jsonb_build_object('files',coalesce((select jsonb_agg(to_jsonb(f)-'path') from private.files f where f.entity_type='appeal' and f.entity_id=a.id and f.removed_at is null and f.superseded_at is null),'[]'::jsonb)) order by created_at desc) from private.appeals a where a.restriction_id=r.id),'[]'::jsonb)) order by r.created_at desc),'[]'::jsonb) into result from private.restrictions r where r.user_id=u;
  when 'obligations' then
-  select coalesce(jsonb_agg(to_jsonb(x)-'fee_basis_points'||jsonb_build_object('attempts',coalesce((select jsonb_agg(to_jsonb(a)-'checkout'-'evidence_digest') from private.payment_attempts a where a.obligation_id=x.id),'[]'::jsonb))),'[]'::jsonb) into result
+  select coalesce(jsonb_agg(to_jsonb(x)-'fee_basis_points'||jsonb_build_object(
+   'confirmation_status',private.direct_payment_status(x.consumer_confirmed,x.provider_confirmed),
+   'provider_name',(select display_name from private.profiles where id=x.provider_id),
+   'listing_title',(select b.snapshot->'listing'->>'title' from private.bookings b where b.id=x.booking_id),
+   'starts_at',(select b.starts_at from private.bookings b where b.id=x.booking_id),
+   'ends_at',(select b.ends_at from private.bookings b where b.id=x.booking_id),
+   'attempts',coalesce((select jsonb_agg(to_jsonb(a)-'checkout'-'evidence_digest') from private.payment_attempts a where a.obligation_id=x.id),'[]'::jsonb))),'[]'::jsonb) into result
   from (select * from private.obligations where consumer_id=u order by created_at desc limit lim offset off) x;
  when 'payment_context' then
   select to_jsonb(o)||jsonb_build_object('email',(select email from auth.users where id=u),'attempts',coalesce((select jsonb_agg(to_jsonb(a) order by created_at desc) from private.payment_attempts a where a.obligation_id=o.id),'[]'::jsonb)) into result from private.obligations o where o.id=target and o.consumer_id=u;
@@ -82,16 +97,43 @@ begin
   select to_jsonb(a)-'evidence_digest'-'checkout' into result from private.payment_attempts a where a.id=target and a.consumer_id=u;
   if result is null then raise exception 'FORBIDDEN: This payment attempt is not yours.' using errcode='42501'; end if;
  when 'provider_dashboard' then
-  perform private.require_provider(u);
-  result:=jsonb_build_object('pending',(select count(*) from private.bookings where provider_id=u and status='pending' and expires_at>now()),'confirmed',(select count(*) from private.bookings where provider_id=u and status='confirmed'),'in_progress',(select count(*) from private.bookings where provider_id=u and status='in_progress'),'completion_pending',(select count(*) from private.bookings where provider_id=u and status='completion_pending'),'published_listings',(select count(*) from private.listings l where l.owner_id=u and private.listing_eligible(l)),'pending_listings',(select count(*) from private.listing_revisions r join private.listings l on l.id=r.listing_id where l.owner_id=u and r.status='pending'));
+  if not exists(select 1 from private.provider_applications where user_id=u and status in ('approved','suspended')) then
+   raise exception 'PROVIDER_NOT_APPROVED: Approved provider privileges are required.' using errcode='42501';
+  end if;
+  result:=jsonb_build_object(
+   'suspended',exists(select 1 from private.provider_applications where user_id=u and status='suspended') or exists(select 1 from private.restrictions where user_id=u and active and reason in ('provider_suspension','suspension')),
+   'pending',(select count(*) from private.bookings where provider_id=u and status='pending' and expires_at>now()),
+   'confirmed',(select count(*) from private.bookings where provider_id=u and status='confirmed'),
+   'checked_in',(select count(*) from private.bookings where provider_id=u and status='checked_in'),
+   'in_progress',(select count(*) from private.bookings where provider_id=u and status='in_progress'),
+   'completion_pending',(select count(*) from private.bookings where provider_id=u and status='completion_pending'),
+   'completed',(select count(*) from private.bookings where provider_id=u and status='completed'),
+   'published_listings',(select count(*) from private.listings l where l.owner_id=u and private.listing_eligible(l)),
+   'pending_listings',(select count(*) from private.listing_revisions r join private.listings l on l.id=r.listing_id where l.owner_id=u and r.status='pending'));
  when 'earnings_export' then
-  result:=jsonb_build_object('entries',coalesce((select jsonb_agg(private.earning_json(e)) from private.earnings e where e.provider_id=u),'[]'::jsonb),'settlements',coalesce((select jsonb_agg(to_jsonb(s)) from private.settlements s where s.provider_id=u),'[]'::jsonb),'adjustments',coalesce((select jsonb_agg(to_jsonb(a)) from private.adjustments a join private.earnings e on e.id=a.earning_id where e.provider_id=u),'[]'::jsonb));
+  result:=jsonb_build_object('entries',coalesce((select jsonb_agg(private.earning_json(e)) from private.earnings e where e.provider_id=u),'[]'::jsonb),
+   'direct_payments',coalesce((select jsonb_agg(to_jsonb(o)||jsonb_build_object('confirmation_status',private.direct_payment_status(o.consumer_confirmed,o.provider_confirmed),'consumer_name',(select display_name from private.profiles where id=o.consumer_id),'listing_title',(select b.snapshot->'listing'->>'title' from private.bookings b where b.id=o.booking_id))) from private.obligations o where o.provider_id=u and o.purpose='service'),'[]'::jsonb),
+   'settlements',coalesce((select jsonb_agg(to_jsonb(s)) from private.settlements s where s.provider_id=u),'[]'::jsonb),'adjustments',coalesce((select jsonb_agg(to_jsonb(a)) from private.adjustments a join private.earnings e on e.id=a.earning_id where e.provider_id=u),'[]'::jsonb));
  when 'admin_settlement_context' then
   perform private.require_admin();target:=(data->>'provider_id')::uuid;
   result:=jsonb_build_object('destination',(select to_jsonb(d) from private.provider_payout_destinations d where d.provider_id=target),'earnings',coalesce((select jsonb_agg(private.earning_json(e)) from private.earnings e where e.provider_id=target and not e.reversed and not exists(select 1 from private.settlement_earnings s where s.earning_id=e.id)),'[]'::jsonb));
  when 'earnings' then
-  select jsonb_build_object('gross_minor',coalesce(sum(gross_minor) filter(where not reversed),0),'fee_minor',coalesce(sum(fee_minor) filter(where not reversed),0),'net_minor',coalesce(sum(net_minor) filter(where not reversed),0),
+  select jsonb_build_object(
+   'gross_minor',coalesce(sum(gross_minor) filter(where not reversed),0),'fee_minor',coalesce(sum(fee_minor) filter(where not reversed),0),'net_minor',coalesce(sum(net_minor) filter(where not reversed),0),
    'settled_minor',coalesce((select sum(amount_minor) from private.settlements where provider_id=u and status='settled'),0),
+   'agreed_total_minor',coalesce((select sum(amount_minor) from private.obligations where provider_id=u and purpose='service'),0),
+   'confirmed_by_both_minor',coalesce((select sum(amount_minor) from private.obligations where provider_id=u and purpose='service' and consumer_confirmed is true and provider_confirmed is true),0),
+   'awaiting_confirmation_minor',coalesce((select sum(amount_minor) from private.obligations where provider_id=u and purpose='service' and not(consumer_confirmed is true and provider_confirmed is true)),0),
+   'disagreement_count',(select count(*) from private.obligations where provider_id=u and purpose='service' and private.direct_payment_status(consumer_confirmed,provider_confirmed)='disagreement'),
+   'direct_payments_total',(select count(*) from private.obligations where provider_id=u and purpose='service'),
+   'direct_payments',coalesce((select jsonb_agg(to_jsonb(x)||jsonb_build_object(
+     'confirmation_status',private.direct_payment_status(x.consumer_confirmed,x.provider_confirmed),
+     'consumer_name',(select display_name from private.profiles where id=x.consumer_id),
+     'listing_title',(select b.snapshot->'listing'->>'title' from private.bookings b where b.id=x.booking_id),
+     'starts_at',(select b.starts_at from private.bookings b where b.id=x.booking_id),
+     'ends_at',(select b.ends_at from private.bookings b where b.id=x.booking_id),
+     'completed_at',(select b.completed_at from private.bookings b where b.id=x.booking_id)) order by x.created_at desc)
+    from (select * from private.obligations where provider_id=u and purpose='service' order by created_at desc limit lim offset off) x),'[]'::jsonb),
    'entries',coalesce((select jsonb_agg(private.earning_json(x)) from (select * from private.earnings where provider_id=u order by created_at desc limit lim offset off) x),'[]'::jsonb),
    'settlements',coalesce((select jsonb_agg(to_jsonb(s) order by created_at desc) from private.settlements s where s.provider_id=u),'[]'::jsonb)) into result from private.earnings where provider_id=u;
  when 'conversations' then
@@ -134,7 +176,13 @@ begin
   result:=jsonb_build_object('providers',(select count(*) from private.provider_applications where status='pending'),'listings',(select count(*) from private.listing_revisions where status='pending'),
    'appeals',(select count(*) from private.appeals where status='pending'),'cases',(select count(*) from private.cases where status in ('open','investigating')),
    'payments',(select count(*) from private.payment_attempts where status in ('unknown','pending','initiated') and created_at<now()-interval '15 minutes'),
-   'active_restrictions',(select count(*) from private.restrictions where active));
+   'active_restrictions',(select count(*) from private.restrictions where active),
+   'total_bookings',(select count(*) from private.bookings),
+   'active_bookings',(select count(*) from private.bookings where status in ('pending','confirmed','checked_in','in_progress','completion_pending')),
+   'total_users',(select count(*) from private.profiles where account_state='active'),
+   'suspended_users',(select count(distinct user_id) from private.restrictions where active and reason in ('suspension','provider_suspension')),
+   'payment_disagreements',(select count(*) from private.obligations where purpose='service' and private.direct_payment_status(consumer_confirmed,provider_confirmed)='disagreement'),
+   'awaiting_payment_confirmations',(select count(*) from private.obligations where purpose='service' and payment_mode='direct' and status='due'));
  when 'admin_providers' then
   perform private.require_admin(); select coalesce(jsonb_agg(to_jsonb(x)-'identity_number'-'permission_description'),'[]'::jsonb) into result
   from (select * from private.provider_applications where coalesce(data->>'status','all')='all' or status=data->>'status' order by created_at desc limit lim offset off) x;
@@ -161,6 +209,9 @@ begin
   result:=to_jsonb(cs)||jsonb_build_object('events',coalesce((select jsonb_agg(to_jsonb(e) order by created_at) from private.case_events e where case_id=cs.id),'[]'::jsonb),
    'files',coalesce((select jsonb_agg(to_jsonb(f)-'path') from private.files f where f.entity_type='case' and f.entity_id=cs.id and f.removed_at is null),'[]'::jsonb));
   if cs.entity_type='message' then result:=result||jsonb_build_object('reported_message',(select to_jsonb(m) from private.messages m where m.id=cs.entity_id));
+  elsif cs.entity_type='conversation' then
+   result:=result||jsonb_build_object('conversation',(select to_jsonb(conv) from private.conversations conv where conv.id=cs.entity_id),
+    'chat_evidence',coalesce((select jsonb_agg(jsonb_build_object('id',m.id,'sender_id',m.sender_id,'sender_name',(select display_name from private.profiles where id=m.sender_id),'body',m.body,'hidden',m.hidden,'created_at',m.created_at) order by m.created_at) from private.messages m where m.conversation_id=cs.entity_id),'[]'::jsonb));
   elsif cs.entity_type in ('booking','completion') then
    select * into b from private.bookings where id=cs.entity_id;
    result:=result||jsonb_build_object('booking',private.booking_json(b,u),
@@ -183,9 +234,14 @@ begin
   perform private.require_admin();
   begins:=coalesce((data->>'starts_at')::timestamptz,now()-interval '30 days'); ends:=coalesce((data->>'ends_at')::timestamptz,now());
   if begins>=ends or ends-begins>interval '366 days' then raise exception 'INVALID_INTERVAL: Choose a reporting interval up to one year.'; end if;
-  result:=jsonb_build_object('starts_at',begins,'ends_at',ends,'listings_by_type',(select coalesce(jsonb_object_agg(k,n),'{}'::jsonb) from (select r.service_type k,count(*) n from private.listings l join private.listing_revisions r on r.id=l.approved_revision_id group by r.service_type) x),
+  result:=jsonb_build_object('starts_at',begins,'ends_at',ends,
+   'listings_by_type',(select coalesce(jsonb_object_agg(k,n),'{}'::jsonb) from (select r.service_type k,count(*) n from private.listings l join private.listing_revisions r on r.id=l.approved_revision_id group by r.service_type) x),
+   'current_approved_listings_by_type',(select coalesce(jsonb_object_agg(k,n),'{}'::jsonb) from (select r.service_type k,count(*) n from private.listings l join private.listing_revisions r on r.id=l.approved_revision_id group by r.service_type) x),
+   'new_listings_by_type',(select coalesce(jsonb_object_agg(k,n),'{}'::jsonb) from (select r.service_type k,count(*) n from private.listings l join private.listing_revisions r on r.id=l.approved_revision_id where l.created_at>=begins and l.created_at<ends group by r.service_type) x),
    'bookings_by_status',(select coalesce(jsonb_object_agg(k,n),'{}'::jsonb) from (select status k,count(*) n from private.bookings where created_at>=begins and created_at<ends group by status) x),
    'payments_by_status',(select coalesce(jsonb_object_agg(k,n),'{}'::jsonb) from (select status k,count(*) n from private.payment_attempts where created_at>=begins and created_at<ends group by status) x),
+   'direct_payments_by_status',(select coalesce(jsonb_object_agg(k,n),'{}'::jsonb) from (select private.direct_payment_status(consumer_confirmed,provider_confirmed) k,count(*) n from private.obligations where purpose='service' and created_at>=begins and created_at<ends group by 1) x),
+   'confirmed_direct_minor',(select coalesce(sum(amount_minor),0) from private.obligations where purpose='service' and consumer_confirmed is true and provider_confirmed is true and paid_at>=begins and paid_at<ends),
    'paid_service_minor',(select coalesce(sum(amount_minor),0) from private.obligations where purpose='service' and status='paid' and paid_at>=begins and paid_at<ends));
   perform private.audit_event(u,'metrics.export','report',null,jsonb_build_object('starts_at',begins,'ends_at',ends));
  else raise exception 'UNKNOWN_QUERY: Unsupported query.';

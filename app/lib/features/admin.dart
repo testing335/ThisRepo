@@ -143,39 +143,42 @@ class AdminDashboard extends StatelessWidget {
       final t = Theme.of(context);
       final tiles = [
         (
-          icon: Icons.event_note_outlined,
-          title: 'Bookings',
-          subtitle: 'Manage all bookings (${d['payments'] ?? 0})',
-          page: const AdminList(kind: 'payments'),
-        ),
-        (
           icon: Icons.people_outline_rounded,
-          title: 'Providers',
-          subtitle: 'Verify & manage (${d['providers'] ?? 0})',
+          title: 'Providers & listings',
+          subtitle:
+              'Pending reviews (${whole(d['providers']) + whole(d['listings'])})',
           page: const AdminQueues(),
         ),
         (
           icon: Icons.assessment_outlined,
-          title: 'Reports',
-          subtitle: 'User issues & disputes (${d['cases'] ?? 0})',
+          title: 'Reports & disputes',
+          subtitle: 'Open cases (${d['cases'] ?? 0})',
           page: const AdminList(kind: 'cases'),
         ),
         (
           icon: Icons.manage_accounts_outlined,
           title: 'Users',
-          subtitle: 'Accounts & roles (${d['active_restrictions'] ?? 0})',
+          subtitle:
+              'Active accounts (${d['total_users'] ?? 0}) · suspend/manage',
           page: const AdminList(kind: 'users'),
+        ),
+        (
+          icon: Icons.gavel_rounded,
+          title: 'Restrictions',
+          subtitle: 'Active suspensions (${d['active_restrictions'] ?? 0})',
+          page: const AdminList(kind: 'restrictions'),
         ),
         (
           icon: Icons.bar_chart_rounded,
           title: 'Analytics',
-          subtitle: 'Usage & revenue',
+          subtitle:
+              '${d['total_bookings'] ?? 0} bookings · ${d['payment_disagreements'] ?? 0} disagreements',
           page: const MetricsPage(),
         ),
         (
           icon: Icons.settings_outlined,
           title: 'Settings',
-          subtitle: 'System & app config',
+          subtitle: 'Policies, audit & data requests',
           page: const AdminSettings(),
         ),
       ];
@@ -559,27 +562,77 @@ class AdminDetail extends StatelessWidget {
                   for (final msg in records(r['chat_evidence']))
                     Padding(
                       padding: const EdgeInsets.only(bottom: 8),
-                      child: Facts({
-                        '${msg['sender_name'] ?? 'Participant'} · ${dateTimeText(msg['created_at'])}':
-                            msg['body'],
-                      }),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Facts({
+                            '${msg['sender_name'] ?? 'Participant'} · ${dateTimeText(msg['created_at'])}':
+                                msg['body'],
+                          }),
+                          if (r['entity_type'] == 'conversation' &&
+                              msg['id'] != null)
+                            Align(
+                              alignment: Alignment.centerRight,
+                              child: TextButton(
+                                onPressed: () => runCommand(
+                                  context,
+                                  'moderate_content',
+                                  {
+                                    'id': msg['id'],
+                                    'case_id': id,
+                                    'hidden': msg['hidden'] != true,
+                                  },
+                                  reasonTitle: msg['hidden'] == true
+                                      ? 'Restore message'
+                                      : 'Hide message',
+                                ),
+                                child: Text(
+                                  msg['hidden'] == true
+                                      ? 'Restore message'
+                                      : 'Hide message',
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
                     ),
                 ],
               ),
             ),
           ),
         if (r['entity_type'] == 'completion' &&
-            object(r['booking'])['status'] == 'completion_pending')
+            object(r['booking'])['status'] == 'completion_pending') ...[
+          FilledButton(
+            onPressed: () => runCommand(
+              context,
+              'case_decision',
+              {
+                'id': id,
+                'status': 'resolved',
+                'booking_disposition': 'complete',
+              },
+              reasonTitle: 'Resolve & complete booking',
+              detail:
+                  'Closes this dispute, marks the booking completed, and opens direct payment confirmations.',
+            ),
+            child: const Text('Resolve dispute & complete booking'),
+          ),
           OutlinedButton(
             onPressed: () => runCommand(
               context,
-              'resolve_completion',
-              {'id': r['entity_id']},
-              reasonTitle: 'Resolve service completion',
-              detail: 'This confirms the completed service and creates its payment obligation.',
+              'case_decision',
+              {
+                'id': id,
+                'status': 'resolved',
+                'booking_disposition': 'cancel',
+              },
+              reasonTitle: 'Resolve & cancel booking',
+              detail:
+                  'Closes this dispute and cancels the booking without a consumer strike.',
             ),
-            child: const Text('Resolve completion as completed'),
+            child: const Text('Resolve dispute & cancel booking'),
           ),
+        ],
         if (r['entity_type'] == 'booking' &&
             object(r['booking'])['strike_applied'] == true)
           OutlinedButton(
@@ -606,7 +659,10 @@ class AdminDetail extends StatelessWidget {
             child: const Text('Restore reported content'),
           ),
         ],
-        for (final status in ['investigating', 'resolved', 'dismissed'])
+        for (final status in (r['entity_type'] == 'completion' &&
+                object(r['booking'])['status'] == 'completion_pending')
+            ? ['investigating']
+            : ['investigating', 'resolved', 'dismissed'])
           OutlinedButton(
             onPressed: () => runCommand(context, 'case_decision', {
               'id': id,
@@ -917,6 +973,13 @@ class PolicyPage extends StatelessWidget {
                       'Required record retention · days',
                       numeric: true,
                     ),
+                    FieldSpec(
+                      'effective_at_pkt',
+                      'Effective date & time (PKT, optional)',
+                      requiredValue: false,
+                      hint:
+                          'YYYY-MM-DD HH:MM (PKT) for future scheduling; blank = immediate',
+                    ),
                     FieldSpec('reason', 'Approval rationale', lines: 4),
                     FieldSpec(
                       'accept_policy',
@@ -930,6 +993,27 @@ class PolicyPage extends StatelessWidget {
                     data['cancellation_fine_minor'] = fine == null
                         ? null
                         : minorFromInput('$fine');
+                    final rawEff = '${data.remove('effective_at_pkt') ?? ''}'.trim();
+                    if (rawEff.isNotEmpty) {
+                      final m = RegExp(
+                        r'^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})$',
+                      ).firstMatch(rawEff);
+                      if (m == null) {
+                        throw const FormatException(
+                          'Enter Effective date & time as YYYY-MM-DD HH:MM (PKT).',
+                        );
+                      }
+                      final utc = pickerToUtc(
+                        DateTime(
+                          int.parse(m.group(1)!),
+                          int.parse(m.group(2)!),
+                          int.parse(m.group(3)!),
+                        ),
+                        int.parse(m.group(4)!),
+                        int.parse(m.group(5)!),
+                      );
+                      data['effective_at'] = utc.toIso8601String();
+                    }
                     return data;
                   },
                 ),
@@ -937,25 +1021,31 @@ class PolicyPage extends StatelessWidget {
               child: const Text('Create and approve policy version'),
             ),
             for (final p in policies)
-              Card(
-                child: Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: Facts({
-                    'Version': p['revision'],
-                    'Effective': dateTimeText(p['effective_at']),
-                    'Provider fee': '${number(p['fee_basis_points']) / 100}%',
-                    'Cancellation fine': p['cancellation_fine_minor'] == null
-                        ? 'None'
-                        : money(p['cancellation_fine_minor']),
-                    'Hold expiry': '${p['hold_minutes']} minutes',
-                    'Capacity hold': p['holds_enabled'],
-                    'Unpaid blocks bookings': p['unpaid_blocks_new'],
-                    'Emergency exemptions': p['emergency_exemptions'],
-                    'Turnaround': '${p['turnaround_minutes']} minutes',
-                    'Reason': p['reason'],
-                  }),
-                ),
-              ),
+              () {
+                final eff = DateTime.tryParse('${p['effective_at'] ?? ''}');
+                final scheduled =
+                    eff != null && eff.isAfter(DateTime.now().toUtc());
+                return Card(
+                  child: Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Facts({
+                      'Version': p['revision'],
+                      'Status': scheduled ? 'Scheduled (future)' : 'Effective',
+                      'Effective': dateTimeText(p['effective_at']),
+                      'Provider fee': '${number(p['fee_basis_points']) / 100}%',
+                      'Cancellation fine': p['cancellation_fine_minor'] == null
+                          ? 'None'
+                          : money(p['cancellation_fine_minor']),
+                      'Hold expiry': '${p['hold_minutes']} minutes',
+                      'Capacity hold': p['holds_enabled'],
+                      'Unpaid blocks bookings': p['unpaid_blocks_new'],
+                      'Emergency exemptions': p['emergency_exemptions'],
+                      'Turnaround': '${p['turnaround_minutes']} minutes',
+                      'Reason': p['reason'],
+                    }),
+                  ),
+                );
+              }(),
           ],
         );
       },
@@ -1019,18 +1109,36 @@ class _MetricsPageState extends State<MetricsPage> {
               'This report contains aggregate activity. Private chat and identity evidence are excluded.',
             ),
             Facts({
-              'From': dateTimeText(m['starts_at']),
-              'Until': dateTimeText(m['ends_at']),
-              'Verified service payments': money(m['paid_service_minor']),
+              'Period from': dateTimeText(m['starts_at']),
+              'Period until': dateTimeText(m['ends_at']),
+              'Confirmed direct payments (period)': money(
+                m['confirmed_direct_minor'] ?? m['paid_service_minor'],
+              ),
             }),
-            for (final key in [
-              'listings_by_type',
-              'bookings_by_status',
-              'payments_by_status',
-            ]) ...[
-              Text(label(key), style: Theme.of(context).textTheme.titleLarge),
-              Facts(object(m[key])),
-            ],
+            Text(
+              'Period bookings by status',
+              style: Theme.of(context).textTheme.titleLarge,
+            ),
+            Facts(object(m['bookings_by_status'])),
+            Text(
+              'Period direct-payment confirmations',
+              style: Theme.of(context).textTheme.titleLarge,
+            ),
+            Facts(object(m['direct_payments_by_status'])),
+            Text(
+              'New listings created in period',
+              style: Theme.of(context).textTheme.titleLarge,
+            ),
+            Facts(object(m['new_listings_by_type'])),
+            Text(
+              'Current approved listing inventory (all-time)',
+              style: Theme.of(context).textTheme.titleLarge,
+            ),
+            Facts(
+              object(
+                m['current_approved_listings_by_type'] ?? m['listings_by_type'],
+              ),
+            ),
             TaskButton(
               label: 'Export aggregate report',
               task: (_) async =>

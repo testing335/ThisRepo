@@ -35,7 +35,8 @@ export function maximumOccupancy(claims, start, end, now = new Date()) {
   requireValue(Number.isFinite(a) && Number.isFinite(b) && a < b, 'INVALID_INTERVAL', 'Invalid interval.');
   const events = new Map();
   for (const c of claims) {
-    if (!['pending','confirmed','checked_in','in_progress','completion_pending'].includes(c.status)) continue;
+    // Completed bookings retain their turnaround claim window until c.ends_at (#59).
+    if (!['pending','confirmed','checked_in','in_progress','completion_pending','completed'].includes(c.status)) continue;
     if (c.status === 'pending' && (!c.hold || !Number.isFinite(+new Date(c.expires_at)) || +new Date(c.expires_at) <= clock)) continue;
     const s = Math.max(a, +new Date(c.starts_at)), e = Math.min(b, +new Date(c.ends_at));
     if (!(s < e)) continue;
@@ -45,6 +46,15 @@ export function maximumOccupancy(claims, start, end, now = new Date()) {
   let active = 0, peak = 0;
   for (const [, delta] of [...events].sort((x,y) => x[0]-y[0])) { active += delta; peak = Math.max(peak, active); }
   return peak;
+}
+export function directPaymentStatus(consumerPaid, providerReceived) {
+  if (consumerPaid === true && providerReceived === true) return 'confirmed_by_both';
+  if (consumerPaid === false && providerReceived === false) return 'both_report_unpaid';
+  if ((consumerPaid === true && providerReceived === false) || (consumerPaid === false && providerReceived === true)) return 'disagreement';
+  if (consumerPaid === true && providerReceived == null) return 'consumer_reported_paid';
+  if (consumerPaid == null && providerReceived === true) return 'provider_reported_received';
+  if ((consumerPaid === false && providerReceived == null) || (consumerPaid == null && providerReceived === false)) return 'one_reports_unpaid';
+  return 'awaiting_confirmations';
 }
 export function verifyPaymentEvidence(attempt, evidence) {
   requireValue(evidence.authenticated === true, 'UNVERIFIED_GATEWAY', 'Payment evidence is not authenticated.', 403);
@@ -65,10 +75,15 @@ export function moderationReason(message) {
     .replace(/\b(at|dot)\b/g, m => m === 'at' ? '@' : '.')
     .replace(/\b(zero|one|two|three|four|five|six|seven|eight|nine)\b/g,
       m => String(['zero','one','two','three','four','five','six','seven','eight','nine'].indexOf(m)));
+  // Strip ordinary calendar dates and clock times before scanning for phone numbers (#39).
+  const stripped = value
+    .replace(/\b\d{4}[-/.]\d{1,2}[-/.]\d{1,2}\b/g, ' ')
+    .replace(/\b\d{1,2}[-/.]\d{1,2}[-/.]\d{2,4}\b/g, ' ')
+    .replace(/\b\d{1,2}:\d{2}(?::\d{2})?\b/g, ' ');
   if (/[a-z0-9._%+-]+\s*@\s*[a-z0-9.-]+\s*\.\s*[a-z]{2,}/i.test(value)) return 'email';
-  if (/(?:\+?92|0)[\s().-]*3(?:[\s().-]*\d){9}/.test(value) || /(?:\d[\s().-]*){8,}/.test(value)) return 'phone';
+  if (/(?:^|[^0-9a-z])(?:\+?92|0)[\s().-]*3(?:[\s().-]*\d){9}(?:[^0-9]|$)/.test(stripped) || /(?:^|[^0-9a-z])\+?(\d[\s().-]*){8,}(?:[^0-9]|$)/.test(stripped)) return 'phone';
   if (/(?:https?:\/\/|www\.|wa\.me\/|t\.me\/|instagram\.com\/|facebook\.com\/|@\w{3,})/.test(value)) return 'contact_link';
-  if (/\b(?:whatsapp|telegram|instagram|snapchat|facebook|call me|contact me|pay (?:me )?(?:direct|outside)|bank transfer|outside (?:the )?app)\b/.test(value)) return 'off_platform';
+  if (/\b(?:whatsapp|telegram|instagram|snapchat|facebook|call me|contact me)\b/.test(value)) return 'off_platform';
   return null;
 }
 export function fileType(bytes, declaredType) {

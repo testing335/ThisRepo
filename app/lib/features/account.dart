@@ -1332,6 +1332,13 @@ class _ProviderOnboardingBodyState extends State<_ProviderOnboardingBody> {
 
   Future<void> _pickAndUpload(String category) async {
     final c = AppScope.of(context);
+    if (!_liabilityAccepted) {
+      setState(
+        () => _inlineError =
+            'Accept the Provider Consent & Liability checkbox below before uploading verification documents.',
+      );
+      return;
+    }
     setState(() {
       _inlineError = null;
       _uploadingCategory = category;
@@ -1359,7 +1366,14 @@ class _ProviderOnboardingBodyState extends State<_ProviderOnboardingBody> {
         'png' => 'image/png',
         _ => 'image/jpeg',
       };
-      await c.api.upload(bytes, mime, 'provider', appId, category);
+      await c.api.upload(
+        bytes,
+        mime,
+        'provider',
+        appId,
+        category,
+        consent: _liabilityAccepted,
+      );
       c.changed();
       c.tell('Verification document uploaded privately (FR-10).');
     } catch (e) {
@@ -1398,6 +1412,7 @@ class _ProviderOnboardingBodyState extends State<_ProviderOnboardingBody> {
         detailsReady &&
         areaFile != null &&
         cnicFile != null &&
+        permissionFile != null &&
         _liabilityAccepted;
 
     // Provider PDF Page 2 — Verification Status (Pending or Approved)
@@ -1819,7 +1834,7 @@ class _ProviderOnboardingBodyState extends State<_ProviderOnboardingBody> {
                 title: 'Ownership / NOC permission',
                 subtitle: permissionFile != null
                     ? '${(whole(permissionFile['size_bytes']) / 1024).ceil()} KB · Uploaded'
-                    : 'Property NOC, lease, or utility proof (Optional)',
+                    : 'Property NOC, lease, or utility proof (Required)',
                 done: permissionFile != null,
                 donePill: 'Scanned ✓',
                 uploading: _uploadingCategory == 'permission',

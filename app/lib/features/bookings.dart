@@ -10,6 +10,7 @@ import '../shared/consumer.dart';
 import '../shared/forms.dart';
 import '../shared/widgets.dart';
 import 'booking_request.dart';
+import 'explore.dart';
 import 'messages.dart';
 import 'navigation.dart';
 import 'payments.dart';
@@ -727,13 +728,8 @@ class _DeclinedRedoView extends StatelessWidget {
         break;
       }
     }
-    final oldStart =
-        DateTime.tryParse('${booking['starts_at']}') ?? DateTime.now().toUtc();
-    final nextSlotStart = oldStart.add(const Duration(hours: 1));
-    final nextSlotEnd = nextSlotStart.add(const Duration(hours: 1));
-    final nextRange =
-        '${bookingClock(nextSlotStart.toIso8601String())}–${bookingClock(nextSlotEnd.toIso8601String())}';
     final strikes = whole(c.profile['consecutive_strikes']);
+    final listingId = '${booking['listing_id'] ?? listing['id'] ?? ''}';
 
     return Column(
       children: [
@@ -874,13 +870,13 @@ class _DeclinedRedoView extends StatelessWidget {
               ),
               const SizedBox(height: 18),
               Text(
-                'Redo with an available option',
+                'Check fresh availability',
                 style: t.textTheme.titleMedium?.copyWith(
                   fontWeight: FontWeight.w800,
                 ),
               ),
               const SizedBox(height: 10),
-              // Option 1: Next slot at same hub
+              // Option 1: Re-check live availability & current rate at same hub (#19, #24)
               Card(
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(16),
@@ -892,38 +888,25 @@ class _DeclinedRedoView extends StatelessWidget {
                     vertical: 8,
                   ),
                   title: Text(
-                    '${listing['title'] ?? 'Same hub'} · Next slot',
+                    '${listing['title'] ?? 'Same hub'} · Choose a new time',
                     style: t.textTheme.titleSmall?.copyWith(
                       fontWeight: FontWeight.w800,
                     ),
                   ),
                   subtitle: Text(
-                    'Today, $nextRange PKT · ${label(listing['service_type'])}',
+                    'Opens live schedule & current server pricing for ${label(listing['service_type'])}',
                     style: t.textTheme.bodySmall?.copyWith(
                       color: dark
                           ? PncPalette.emeraldBright
                           : PncPalette.emeraldDeep,
                     ),
                   ),
-                  trailing: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    crossAxisAlignment: CrossAxisAlignment.end,
-                    children: [
-                      Text(
-                        pkrShort(booking['amount_minor']),
-                        style: t.textTheme.titleSmall?.copyWith(
-                          fontWeight: FontWeight.w800,
-                        ),
-                      ),
-                      Text('1 hr', style: t.textTheme.labelSmall),
-                    ],
-                  ),
+                  trailing: const Icon(Icons.chevron_right_rounded),
                   onTap: () => openPage<void>(
                     context,
-                    QuotePage(
-                      listing: listing,
-                      initialStart: nextSlotStart,
-                    ),
+                    listingId.isNotEmpty
+                        ? ListingPage(id: listingId)
+                        : QuotePage(listing: listing),
                   ),
                 ),
               ),
@@ -937,12 +920,11 @@ class _DeclinedRedoView extends StatelessWidget {
               FilledButton(
                 onPressed: () => openPage<void>(
                   context,
-                  QuotePage(
-                    listing: listing,
-                    initialStart: nextSlotStart,
-                  ),
+                  listingId.isNotEmpty
+                      ? ListingPage(id: listingId)
+                      : QuotePage(listing: listing),
                 ),
-                child: Text('Re-request $nextRange slot'),
+                child: const Text('Check live slots at this hub'),
               ),
               const SizedBox(height: 10),
               OutlinedButton(
@@ -1017,6 +999,7 @@ class _ActiveSessionView extends StatelessWidget {
         ? '${total.inMinutes ~/ 60} hr'
         : '${total.inMinutes} min';
 
+    final disputeOpen = booking['dispute_open'] == true;
     String primaryLabel;
     String? primaryCmd;
     if (isProvider) {
@@ -1026,14 +1009,20 @@ class _ActiveSessionView extends StatelessWidget {
       } else if (status == 'in_progress') {
         primaryLabel = 'Mark service complete';
         primaryCmd = 'end_service';
+      } else if (disputeOpen) {
+        primaryLabel = 'Dispute under admin review';
+        primaryCmd = null;
       } else {
         primaryLabel = 'Awaiting consumer confirmation';
         primaryCmd = null;
       }
     } else {
-      if (status == 'completion_pending') {
+      if (status == 'completion_pending' && !disputeOpen) {
         primaryLabel = 'Confirm completion';
         primaryCmd = 'confirm_completion';
+      } else if (disputeOpen) {
+        primaryLabel = 'Dispute under admin review';
+        primaryCmd = null;
       } else {
         primaryLabel = 'Confirm completion';
         primaryCmd = null;
@@ -1255,11 +1244,19 @@ class _ActiveSessionView extends StatelessWidget {
                 ),
                 const SizedBox(height: 12),
                 Text(
-                  'Payment unlocks once the booking period ends and completion is confirmed.',
+                  'Direct payment confirmation unlocks once the booking period ends and completion is confirmed.',
                   textAlign: TextAlign.center,
                   style: t.textTheme.bodySmall,
                 ),
-                if (status == 'completion_pending') ...[
+                if (disputeOpen) ...[
+                  const SizedBox(height: 12),
+                  const Info(
+                    'A completion dispute is open. An administrator will review the booking and resolve completion.',
+                    warning: true,
+                  ),
+                ],
+                // Consumer-only dispute action (#23)
+                if (!isProvider && status == 'completion_pending' && !disputeOpen) ...[
                   const SizedBox(height: 12),
                   OutlinedButton(
                     onPressed: () => onAction(
@@ -1559,56 +1556,25 @@ class _StandardBookingDetailView extends StatelessWidget {
                   label: 'Check in & start session',
                   task: (_) => onAction('check_in', 'Confirm arrival'),
                 ),
-              if (obligation.isNotEmpty)
-                Card(
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(18),
-                    side: const BorderSide(color: PncPalette.emerald),
-                  ),
-                  child: Padding(
-                    padding: const EdgeInsets.all(16),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Row(
-                          children: [
-                            Expanded(
-                              child: Text(
-                                'Final fee · ${stateText('${obligation['status']}')}',
-                                style: t.textTheme.titleMedium?.copyWith(
-                                  fontWeight: FontWeight.w800,
-                                ),
-                              ),
-                            ),
-                            Text(
-                              pkrExact(obligation['amount_minor']),
-                              style: t.textTheme.titleLarge?.copyWith(
-                                color: PncPalette.emeraldDeep,
-                                fontWeight: FontWeight.w800,
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 12),
-                        if (isConsumer)
-                          FilledButton(
-                            onPressed: () => openPage<void>(
-                              context,
-                              PaymentPage(
-                                obligationId: '${obligation['id']}',
-                                bookingContext: b,
-                              ),
-                            ),
-                            child: Text(
-                              obligation['status'] == 'due'
-                                  ? 'Pay via JazzCash or Easypaisa'
-                                  : 'View final fee & receipt',
-                            ),
-                          ),
-                      ],
-                    ),
-                  ),
+              if (obligation.isNotEmpty) ...[
+                DirectPaymentConfirmationCard(
+                  bookingId: '${b['id']}',
+                  obligation: obligation,
+                  isConsumer: isConsumer,
+                  isProvider: isProvider,
                 ),
+                if (isConsumer)
+                  OutlinedButton(
+                    onPressed: () => openPage<void>(
+                      context,
+                      PaymentPage(
+                        obligationId: '${obligation['id']}',
+                        bookingContext: b,
+                      ),
+                    ),
+                    child: const Text('Open full fee & confirmation summary'),
+                  ),
+              ],
               if (isConsumer &&
                   status == 'completed' &&
                   object(b['review']).isEmpty)
@@ -1664,14 +1630,24 @@ class _StandardBookingDetailView extends StatelessWidget {
 
 class ReviewPage extends StatefulWidget {
   final String bookingId;
-  const ReviewPage({super.key, required this.bookingId});
+  final int initialRating;
+  const ReviewPage({
+    super.key,
+    required this.bookingId,
+    this.initialRating = 5,
+  });
   @override
   State<ReviewPage> createState() => _ReviewPageState();
 }
 
 class _ReviewPageState extends State<ReviewPage> {
-  int rating = 5;
+  late int rating;
   final body = TextEditingController();
+  @override
+  void initState() {
+    super.initState();
+    rating = widget.initialRating.clamp(1, 5);
+  }
   @override
   void dispose() {
     body.dispose();

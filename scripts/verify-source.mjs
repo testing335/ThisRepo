@@ -15,7 +15,7 @@ for(const file of dart){
 }
 for(const asset of ['parking-charging-hero.jpg','terms.txt','privacy.txt'])if(!existsSync(join(root,'app/assets',asset)))fail(`Missing asset: ${asset}`);
 const tests=files(join(root,'backend/test')).filter(p=>p.endsWith('.test.js'));if(tests.length<2)fail('The Node test suite is missing; zero tests must not count as success.');
-for(const file of files(join(root,'backend/functions')).filter(p=>/\.(js|ts)$/.test(p))){const result=spawnSync(process.execPath,['--check',file],{encoding:'utf8'});if(result.status!==0)fail(`Edge syntax: ${file}\n${result.stderr}`);}
+for(const file of files(join(root,'backend/functions')).filter(p=>/\.(js|ts)$/.test(p))){const args=file.endsWith('.ts')?['--experimental-strip-types','--check',file]:['--check',file];const result=spawnSync(process.execPath,args,{encoding:'utf8'});if(result.status!==0)fail(`Edge syntax: ${file}\n${result.stderr}`);}
 for(const file of files(join(root,'scripts')).filter(p=>p.endsWith('.sh'))){const result=spawnSync('bash',['-n',file],{encoding:'utf8'});if(result.status!==0)fail(`Shell syntax: ${file}\n${result.stderr}`);}
 const register=JSON.parse(readFileSync(join(root,'docs/requirements-register.json'),'utf8'));if(register.functional.length!==60||register.non_functional.length!==24)fail('Requirement register is incomplete.');
 const coverage=JSON.parse(readFileSync(join(root,'docs/requirement-coverage.json'),'utf8'));

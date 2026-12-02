@@ -6,6 +6,9 @@ declare result jsonb; a private.payment_attempts; o private.obligations; e priva
 begin
  if auth.jwt()->>'role' is distinct from 'service_role' then raise exception 'FORBIDDEN: A server credential is required.' using errcode='42501'; end if;
  if jsonb_typeof(data)<>'object' or length(data::text)>262144 then raise exception 'INVALID_REQUEST: Invalid server operation.'; end if;
+ if data ? 'correlation_id' and coalesce(data->>'correlation_id','') ~* '^[0-9a-f]{8}-([0-9a-f]{4}-){3}[0-9a-f]{12}$' then
+  perform set_config('pnc.correlation_id',(data->>'correlation_id')::uuid::text,true);
+ end if;
  if data ? 'id' then target:=(data->>'id')::uuid; end if;
  case action
  when 'account_state' then
@@ -89,8 +92,13 @@ begin
   end if;
   update private.payment_attempts set status=state,verified_at=case when state='paid' then coalesce(verified_at,now()) else verified_at end,reversed_at=case when state='reversed' then now() else reversed_at end,refund_state=case when state='reversed' then 'verified' else refund_state end,gateway_transaction_id=coalesce(data->>'gateway_transaction_id',gateway_transaction_id),evidence_digest=data->>'evidence_digest',response_code=left(data->>'response_code',80),updated_at=now() where id=a.id returning * into a;
   perform private.audit_event(null,'payment.verified_'||state,'payment',a.id,jsonb_build_object('reference',a.reference,'environment',a.environment,'evidence_digest',a.evidence_digest)); result:=to_jsonb(a)-'checkout';
+ when 'file_exists' then
+  target:=(data->>'file_id')::uuid;
+  select jsonb_build_object('exists',exists(select 1 from private.files where id=target and removed_at is null)) into result;
  when 'record_file' then
   target:=(data->>'file_id')::uuid;
+  select * into f from private.files where id=target;
+  if f.id is not null then return to_jsonb(f)-'path'; end if;
   if not private.owns_entity((data->>'owner_id')::uuid,data->>'entity_type',(data->>'entity_id')::uuid) or
     not exists(select 1 from private.profiles where id=(data->>'owner_id')::uuid and account_state='active') then raise exception 'FILE_OWNER_CHANGED: The attachment is no longer editable.'; end if;
   if data->>'path' is distinct from (data->>'owner_id')||'/'||target::text then raise exception 'INVALID_FILE_PATH: Unexpected object key.'; end if;
@@ -102,10 +110,18 @@ begin
  when 'lease_push' then
   with candidates as(select id from private.push_outbox where ((state='pending' and available_at<=now()) or (state='leased' and lease_until<now())) and attempts<5 order by created_at limit 50 for update skip locked),
   leased as(update private.push_outbox set state='leased',lease_until=now()+interval '2 minutes',attempts=attempts+1 where id in(select id from candidates) returning *)
-  select coalesce(jsonb_agg(to_jsonb(o)||jsonb_build_object('event',to_jsonb(e),'tokens',coalesce((select jsonb_agg(token) from private.device_tokens where user_id=e.user_id),'[]'::jsonb),'push_enabled',p.push_enabled)),'[]'::jsonb) into result
+  select coalesce(jsonb_agg(to_jsonb(o)||jsonb_build_object('event',to_jsonb(e),'tokens',coalesce((select jsonb_agg(t.token) from private.device_tokens t where t.user_id=e.user_id and not(t.token=any(o.delivered_tokens))),'[]'::jsonb),'push_enabled',p.push_enabled)),'[]'::jsonb) into result
   from leased o join public.pnc_events e on e.id=o.event_id join private.profiles p on p.id=e.user_id;
  when 'finish_push' then
-  update private.push_outbox set state=case when data->>'delivered'='true' then 'delivered' when attempts>=5 then 'failed' else 'pending' end,
+  update private.push_outbox set
+   delivered_tokens=case when data ? 'delivered_tokens' and jsonb_typeof(data->'delivered_tokens')='array'
+    then array(select distinct tok from unnest(delivered_tokens || array(select jsonb_array_elements_text(data->'delivered_tokens'))) tok)
+    else delivered_tokens end,
+   state=case
+    when data->>'status'='skipped' then 'skipped'
+    when data->>'delivered'='true' or data->>'status'='delivered' then 'delivered'
+    when attempts>=5 then 'failed'
+    else 'pending' end,
    available_at=now()+(power(2,attempts)::integer*interval '1 minute'),lease_until=null,last_error=left(data->>'error_code',100) where id=target and state='leased';
   result:=jsonb_build_object('saved',true);
  when 'invalid_token' then delete from private.device_tokens where token=data->>'token'; result:=jsonb_build_object('removed',true);
@@ -130,20 +146,54 @@ begin
   select * into p from private.policy_versions where approved and effective_at<=now() order by effective_at desc,revision desc limit 1;
   if p.id is not null then
    delete from private.messages m where created_at<now()-(p.chat_retention_days*interval '1 day') and not private.retention_held('message',m.id);
+   -- General record-retention disposal driven by p.record_retention_days (#43).
+   delete from private.quotes q where q.created_at<now()-(p.record_retention_days*interval '1 day') and not exists(select 1 from private.bookings bk where bk.quote_id=q.id);
+   delete from private.push_outbox po where po.created_at<now()-(p.record_retention_days*interval '1 day') and po.state in ('delivered','skipped','failed');
+   delete from public.pnc_events ev where ev.created_at<now()-(p.record_retention_days*interval '1 day') and not exists(select 1 from private.push_outbox po where po.event_id=ev.id);
+   for event in select id from private.profiles pr where pr.account_state='closed' and pr.display_name<>'Closed account' and pr.updated_at<now()-(p.record_retention_days*interval '1 day') and not private.retention_held('account',pr.id) loop
+    update private.profiles set display_name='Closed account',first_name=null,last_name=null,phone=null,cnic=null,gender=null,updated_at=now() where id=event.id;
+    update private.files set superseded_at=coalesce(superseded_at,now()) where owner_id=event.id and removed_at is null and not private.retention_held('file',id);
+    perform private.audit_event(null,'account.retention_anonymised','account',event.id,jsonb_build_object('record_retention_days',p.record_retention_days));
+   end loop;
   end if;
   result:=jsonb_build_object('completed',true,'at',now());
  when 'files_to_purge' then
+  perform pg_advisory_xact_lock(hashtextextended('pnc:retention_purge',0));
   select * into p from private.policy_versions where approved and effective_at<=now() order by effective_at desc,revision desc limit 1;
-  select coalesce(jsonb_agg(jsonb_build_object('id',x.id,'path',x.path)),'[]'::jsonb) into result from (select f.* from private.files f where p.id is not null and f.superseded_at<now()-(p.verification_retention_days*interval '1 day') and f.removed_at is null
-   and not private.retention_held('file',f.id) order by f.superseded_at,f.id limit 50) x;
- when 'file_purged' then update private.files set removed_at=now() where id=target and superseded_at is not null; result:=jsonb_build_object('removed',true);
+  with eligible as (
+   select f.id from private.files f
+   where p.id is not null and f.superseded_at<now()-(p.verification_retention_days*interval '1 day') and f.removed_at is null
+    and (f.purge_claimed_at is null or f.purge_claimed_at<now()-interval '15 minutes')
+    and not private.retention_held('file',f.id)
+   order by f.superseded_at,f.id limit 50 for update skip locked
+  ), claimed as (
+   update private.files f set purge_claimed_at=now() from eligible e where f.id=e.id returning f.id,f.path
+  )
+  select coalesce(jsonb_agg(jsonb_build_object('id',x.id,'path',x.path)),'[]'::jsonb) into result from claimed x;
+ when 'file_purge_check' then
+  perform pg_advisory_xact_lock(hashtextextended('pnc:retention_purge',0));
+  select * into f from private.files where id=target for update;
+  if f.id is not null and f.removed_at is null and f.purge_claimed_at is not null and not private.retention_held('file',f.id) then
+   result:=jsonb_build_object('eligible',true,'id',f.id,'path',f.path);
+  else
+   update private.files set purge_claimed_at=null where id=target and removed_at is null;
+   result:=jsonb_build_object('eligible',false,'id',target);
+  end if;
+ when 'file_purge_failed' then
+  update private.files set purge_claimed_at=null where id=target and removed_at is null;
+  result:=jsonb_build_object('released',true);
+ when 'file_purged' then
+  update private.files set removed_at=now(),purge_claimed_at=null where id=target and superseded_at is not null and removed_at is null;
+  result:=jsonb_build_object('removed',found);
  when 'close_account' then
   target:=(data->>'user_id')::uuid;
   if exists(select 1 from private.profiles where id=target and account_state='closed') then return jsonb_build_object('closed',true); end if;
   if not exists(select 1 from private.profiles where id=target and account_state='closure_requested') then raise exception 'CLOSURE_NOT_REQUESTED: Account closure must be requested by the account owner.'; end if;
   delete from private.device_tokens where user_id=target;
+  delete from private.favourites where user_id=target;
+  update private.vehicles v set archived=true where v.user_id=target and not v.archived and not exists(select 1 from private.bookings bk where bk.vehicle_id=v.id and bk.status in ('pending','confirmed','checked_in','in_progress','completion_pending'));
   delete from auth.sessions where user_id=target;
-  update private.profiles set account_state='closed',updated_at=now() where id=target;
+  update private.profiles set account_state='closed',push_enabled=false,reminders_enabled=false,updated_at=now() where id=target;
   perform private.audit_event(target,'account.sessions_revoked','account',target); result:=jsonb_build_object('closed',true);
  when 'record_settlement' then
   if not (select gateway_settlement_approved from private.runtime_config where id) or data->>'authenticated' is distinct from 'true' or coalesce(data->>'evidence_digest','') !~ '^[0-9a-f]{64}$' then raise exception 'SETTLEMENT_NOT_APPROVED: Verified settlement evidence and an accepted merchant arrangement are required.'; end if;

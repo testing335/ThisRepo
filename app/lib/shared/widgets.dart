@@ -658,7 +658,14 @@ class _EvidencePanelState extends State<EvidencePanel> {
                 'png' => 'image/png',
                 _ => 'image/jpeg',
               };
-              await c.api.upload(bytes, mime, widget.type, widget.id, category);
+              await c.api.upload(
+                bytes,
+                mime,
+                widget.type,
+                widget.id,
+                category,
+                consent: consent,
+              );
               c.changed();
               c.tell('Evidence uploaded.');
             },

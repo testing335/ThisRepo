@@ -8,6 +8,7 @@ declare u uuid:=private.require_user(); result jsonb; cached private.request_cac
  begins timestamptz; ends timestamptz; note text; decision text; item jsonb; ids uuid[]; resource uuid; n integer; amount bigint; new_id uuid;
 begin
  if request_id is null or jsonb_typeof(data)<>'object' or length(data::text)>65536 then raise exception 'INVALID_REQUEST: Invalid command.'; end if;
+ perform set_config('pnc.correlation_id',coalesce(nullif(data->>'_correlation_id','')::uuid,request_id)::text,true);
  perform pg_advisory_xact_lock(hashtextextended(u::text,0));
  payload_hash:=encode(extensions.digest(action||data::text,'sha256'),'hex');
  select * into cached from private.request_cache where user_id=u and request_cache.request_id=pnc_mutate.request_id;
@@ -62,8 +63,8 @@ begin
   if a.id is null or a.status not in ('draft','changes_requested','rejected') then raise exception 'APPLICATION_LOCKED: Save an editable provider application first.'; end if;
   if a.phone is null or length(trim(a.phone))<7 then raise exception 'PHONE_REQUIRED: Enter your contact phone number before submitting.'; end if;
   if not coalesce(a.liability_consent,false) then raise exception 'LIABILITY_CONSENT_REQUIRED: Accept the provider consent and liability form before submitting.'; end if;
-  foreach note in array array['identity','resource'] loop
-   if not exists(select 1 from private.files where entity_type='provider' and entity_id=a.id and category=note and scan_status='clean' and removed_at is null and superseded_at is null) then raise exception 'EVIDENCE_REQUIRED: Upload both your CNIC photo and a picture of the area before submitting.'; end if;
+  foreach note in array array['identity','resource','permission'] loop
+   if not exists(select 1 from private.files where entity_type='provider' and entity_id=a.id and category=note and scan_status='clean' and removed_at is null and superseded_at is null) then raise exception 'EVIDENCE_REQUIRED: Upload your CNIC, site photo, and ownership or permission proof before submitting.'; end if;
   end loop;
   update private.provider_applications set status='pending',submitted_at=now(),updated_at=now() where id=a.id;
   perform private.audit_event(u,'provider.submitted','provider',a.id); result:=jsonb_build_object('id',a.id,'status','pending');
@@ -73,7 +74,12 @@ begin
   select * into a from private.provider_applications where id=target and status in ('pending','suspended') for update;
   if a.id is null then raise exception 'STALE_REVIEW: The application has already been reviewed.'; end if;
   if a.user_id=u then raise exception 'SELF_REVIEW_FORBIDDEN: Another administrator must review your application.' using errcode='42501'; end if;
-  update private.provider_applications set status=decision,feedback=note,reviewed_by=u,updated_at=now() where id=a.id;
+  if decision='approved' then
+   if exists(select 1 from unnest(array['identity','resource','permission']) req(cat) where not exists(select 1 from private.files where entity_type='provider' and entity_id=a.id and category=req.cat and scan_status='clean' and removed_at is null and superseded_at is null)) then
+    raise exception 'EVIDENCE_REQUIRED: Current clean identity, site photo, and ownership or permission evidence are required before approval.';
+   end if;
+  end if;
+  update private.provider_applications set status=decision,previous_status=null,feedback=note,reviewed_by=u,updated_at=now() where id=a.id;
   insert into private.provider_application_revisions(application_id,revision,snapshot) select x.id,x.revision,to_jsonb(x) from private.provider_applications x where x.id=a.id on conflict(application_id,revision) do nothing;
   if decision='approved' then update private.restrictions set active=false,cleared_by=u,cleared_at=now() where user_id=a.user_id and active and reason='provider_suspension'; end if;
   perform private.audit_event(u,'provider.'||decision,'provider',a.id,jsonb_build_object('reason',note,'revision',a.revision));
@@ -138,15 +144,21 @@ begin
   select * into rev from private.listing_revisions where id=target and status='pending' for update; if rev.id is null then raise exception 'STALE_REVIEW: The revision has already been reviewed.'; end if;
   select * into l from private.listings where id=rev.listing_id for update;
   if l.owner_id=u then raise exception 'SELF_REVIEW_FORBIDDEN: Another administrator must review your listing.' using errcode='42501'; end if;
-  if decision='approved' then perform private.require_provider(l.owner_id); end if;
+  if decision='approved' then
+   perform private.require_provider(l.owner_id);
+   if (l.approved_revision_id is not null and rev.version <= coalesce((select version from private.listing_revisions where id=l.approved_revision_id),0))
+      or exists(select 1 from private.listing_revisions newer where newer.listing_id=l.id and newer.version>rev.version and newer.status in ('pending','approved')) then
+    raise exception 'STALE_REVISION: A newer listing revision exists and must be reviewed instead.';
+   end if;
+  end if;
   update private.listing_revisions set status=decision,feedback=note,reviewed_by=u where id=rev.id;
-  if decision='approved' then update private.listings set approved_revision_id=rev.id,active=not archived,updated_at=now() where id=l.id; end if;
-  perform private.audit_event(u,'listing.'||decision,'listing',rev.id,jsonb_build_object('reason',note,'listing_id',l.id));
+  if decision='approved' then update private.listings set approved_revision_id=rev.id,active=(not archived and not paused_by_owner),updated_at=now() where id=l.id; end if;
+  perform private.audit_event(u,'listing.'||decision,'listing',rev.id,jsonb_build_object('reason',note,'listing_id',l.id,'version',rev.version));
   perform private.notify(l.owner_id,'verification','listing',l.id,'Listing reviewed',replace(initcap(decision),'_',' ')||'. Open the listing for the reviewer feedback.'); result:=jsonb_build_object('id',rev.id,'status',decision);
  when 'listing_visibility' then
   perform private.require_provider(u); select * into l from private.listings where id=target and owner_id=u for update; if l.id is null then raise exception 'FORBIDDEN: This listing is not yours.' using errcode='42501'; end if;
   if coalesce((data->>'active')::boolean,false) and (l.archived or l.approved_revision_id is null) then raise exception 'LISTING_NOT_APPROVED: Only an approved, unarchived listing can be published.'; end if;
-  update private.listings set active=coalesce((data->>'active')::boolean,false),archived=archived or coalesce((data->>'archive')::boolean,false),updated_at=now() where id=l.id;
+  update private.listings set active=coalesce((data->>'active')::boolean,false),paused_by_owner=case when coalesce((data->>'archive')::boolean,false) then paused_by_owner else not coalesce((data->>'active')::boolean,false) end,archived=archived or coalesce((data->>'archive')::boolean,false),updated_at=now() where id=l.id;
   perform private.audit_event(u,'listing.visibility','listing',l.id,data-'id'); result:=jsonb_build_object('id',l.id);
  when 'favourite' then
   if not exists(select 1 from private.listings where id=target and approved_revision_id is not null) then raise exception 'LISTING_NOT_FOUND: This listing is unavailable.'; end if;
@@ -227,27 +239,79 @@ begin
    update private.bookings set status='completion_pending',service_end_at=now(),updated_at=now() where id=b.id returning * into b;
   when 'dispute_completion' then
    if u<>b.consumer_id or b.status<>'completion_pending' then raise exception 'INVALID_TRANSITION: Only the consumer can dispute pending completion.'; end if;
-   insert into private.cases(reporter_id,entity_type,entity_id,category,explanation) values(u,'completion',b.id,'Completion dispute',private.check_text(data->>'reason',10,4000,'Dispute reason')) returning id into new_id;
-   perform private.audit_event(u,'completion.disputed','case',new_id); result:=jsonb_build_object('id',new_id,'booking_id',b.id);
+   note:=private.check_text(data->>'reason',10,4000,'Dispute reason');
+   perform pg_advisory_xact_lock(hashtextextended('pnc:retention_purge',0));
+   insert into private.cases(reporter_id,entity_type,entity_id,category,explanation) values(u,'completion',b.id,'Completion dispute',note) returning id into new_id;
+   update private.files set purge_claimed_at=null where purge_claimed_at is not null and removed_at is null and private.retention_held('file',id);
+   perform private.audit_event(u,'completion.disputed','case',new_id,jsonb_build_object('booking_id',b.id));
+   perform private.booking_event(b,u,'completion_disputed',note);
+   result:=jsonb_build_object('id',new_id,'booking_id',b.id);
   when 'confirm_completion','resolve_completion' then
-   if b.status<>'completion_pending' then raise exception 'INVALID_TRANSITION: Completion must first be reported by the provider.'; end if;
-   if action='confirm_completion' and u<>b.consumer_id then raise exception 'FORBIDDEN: The consumer confirms completion.' using errcode='42501'; end if;
-   if action='confirm_completion' and exists(select 1 from private.cases where entity_type='completion' and entity_id=b.id and status in ('open','investigating')) then raise exception 'DISPUTE_OPEN: The administrator must resolve the completion dispute.'; end if;
-   if action='resolve_completion' then
+   if action='confirm_completion' then
+    if b.status<>'completion_pending' then raise exception 'INVALID_TRANSITION: Completion must first be reported by the provider.'; end if;
+    if u<>b.consumer_id then raise exception 'FORBIDDEN: The consumer confirms completion.' using errcode='42501'; end if;
+    if exists(select 1 from private.cases where entity_type='completion' and entity_id=b.id and status in ('open','investigating')) then raise exception 'DISPUTE_OPEN: The administrator must resolve the completion dispute.'; end if;
+   else
+    if b.status not in ('completion_pending','in_progress','checked_in') then raise exception 'INVALID_TRANSITION: Booking cannot be administratively completed in its current state.'; end if;
     note:=private.check_text(data->>'reason',10,2000,'Resolution reason');
-    if not exists(select 1 from private.cases where entity_type='completion' and entity_id=b.id and status in ('open','investigating')) then raise exception 'CASE_REQUIRED: Administrative completion needs an open completion case.'; end if;
-    update private.cases set status='resolved',resolution=note,resolved_at=now(),assigned_to=u where entity_type='completion' and entity_id=b.id and status in ('open','investigating');
+    if not exists(select 1 from private.cases where entity_type in ('completion','booking') and entity_id=b.id and status in ('open','investigating')) then raise exception 'CASE_REQUIRED: Administrative completion needs an open completion or booking case.'; end if;
+    update private.cases set status='resolved',resolution=note,resolved_at=now(),assigned_to=u where entity_type in ('completion','booking') and entity_id=b.id and status in ('open','investigating');
    end if;
-   update private.bookings set status='completed',completed_at=now(),updated_at=now() where id=b.id returning * into b;
-   insert into private.obligations(consumer_id,provider_id,booking_id,purpose,amount_minor,fee_basis_points) values(b.consumer_id,b.provider_id,b.id,'service',b.amount_minor,p.fee_basis_points) on conflict(booking_id) do nothing;
+   update private.bookings set status='completed',service_end_at=coalesce(service_end_at,now()),completed_at=now(),updated_at=now() where id=b.id returning * into b;
+   -- Preserve configured turnaround buffer on shared resources through completion (#59).
+   update private.claims set ends_at=greatest(ends_at,now()+(p.turnaround_minutes*interval '1 minute')) where booking_id=b.id;
+   insert into private.obligations(consumer_id,provider_id,booking_id,purpose,amount_minor,fee_basis_points,payment_mode)
+   values(b.consumer_id,b.provider_id,b.id,'service',b.amount_minor,0,'direct') on conflict(booking_id) do nothing;
    update private.profiles set consecutive_strikes=0,strike_reset_at=now(),updated_at=now() where id=b.consumer_id;
    delete from private.reminders where booking_id=b.id;
   end case;
   if action<>'dispute_completion' then perform private.booking_event(b,u,action,note); result:=private.booking_json(b,u); end if;
+ when 'confirm_direct_payment' then
+  if data ? 'booking_id' then
+   select * into b from private.bookings where id=(data->>'booking_id')::uuid for update;
+  elsif data ? 'obligation_id' then
+   select b2.* into b from private.obligations o2 join private.bookings b2 on b2.id=o2.booking_id where o2.id=(data->>'obligation_id')::uuid for update of b2;
+  else
+   raise exception 'INVALID_REQUEST: Specify booking_id or obligation_id.';
+  end if;
+  if b.id is null or b.status<>'completed' then raise exception 'BOOKING_NOT_COMPLETED: Direct payment can only be confirmed after service completion.'; end if;
+  if u<>b.consumer_id and u<>b.provider_id then raise exception 'FORBIDDEN: Only a booking participant can confirm direct payment.' using errcode='42501'; end if;
+  if not (data ? 'confirmed') or jsonb_typeof(data->'confirmed')<>'boolean' then raise exception 'INVALID_INPUT: Provide confirmed as true or false.'; end if;
+  decision:=case when (data->>'confirmed')::boolean then 'yes' else 'no' end;
+  note:=case when coalesce(trim(data->>'note'),'')='' then null else left(trim(data->>'note'),200) end;
+  insert into private.obligations(consumer_id,provider_id,booking_id,purpose,amount_minor,fee_basis_points,payment_mode)
+  values(b.consumer_id,b.provider_id,b.id,'service',b.amount_minor,0,'direct') on conflict(booking_id) do nothing;
+  select * into o from private.obligations where booking_id=b.id for update;
+  if u=b.consumer_id then
+   update private.obligations set payment_mode='direct',consumer_confirmed=(data->>'confirmed')::boolean,consumer_confirmed_at=now(),consumer_confirmed_by=u,consumer_payment_note=coalesce(note,consumer_payment_note) where id=o.id returning * into o;
+  else
+   update private.obligations set payment_mode='direct',provider_confirmed=(data->>'confirmed')::boolean,provider_confirmed_at=now(),provider_confirmed_by=u,provider_payment_note=coalesce(note,provider_payment_note) where id=o.id returning * into o;
+  end if;
+  if o.consumer_confirmed is true and o.provider_confirmed is true then
+   update private.obligations set status='paid',paid_at=coalesce(paid_at,now()) where id=o.id returning * into o;
+  elsif o.status='paid' then
+   update private.obligations set status='due',paid_at=null where id=o.id returning * into o;
+  end if;
+  insert into private.booking_events(booking_id,actor_id,event,reason)
+  values(b.id,u,case when u=b.consumer_id then 'payment_consumer_'||decision else 'payment_provider_'||decision end,
+   coalesce(note,private.direct_payment_status(o.consumer_confirmed,o.provider_confirmed)));
+  perform private.audit_event(u,'payment.direct_confirmation','obligation',o.id,jsonb_build_object(
+   'booking_id',b.id,'role',case when u=b.consumer_id then 'consumer' else 'provider' end,'confirmed',(data->>'confirmed')::boolean,
+   'confirmation_status',private.direct_payment_status(o.consumer_confirmed,o.provider_confirmed)));
+  if private.direct_payment_status(o.consumer_confirmed,o.provider_confirmed)='confirmed_by_both' then
+   perform private.notify(case when u=b.consumer_id then b.provider_id else b.consumer_id end,'payment','booking',b.id,'Payment confirmed by both','Both participants have confirmed direct payment for this completed booking.');
+  elsif private.direct_payment_status(o.consumer_confirmed,o.provider_confirmed)='disagreement' then
+   perform private.notify(case when u=b.consumer_id then b.provider_id else b.consumer_id end,'payment','booking',b.id,'Payment reports disagree','The consumer and provider payment responses do not match. Open the booking to review or report an issue.');
+  else
+   perform private.notify(case when u=b.consumer_id then b.provider_id else b.consumer_id end,'payment','booking',b.id,'Payment confirmation update',case when u=b.consumer_id then 'The consumer updated their direct payment response. Confirm whether you received payment.' else 'The provider updated their receipt response. Confirm whether you paid directly.' end);
+  end if;
+  result:=(case when u=b.provider_id then to_jsonb(o) else to_jsonb(o)-'fee_basis_points' end)||jsonb_build_object('confirmation_status',private.direct_payment_status(o.consumer_confirmed,o.provider_confirmed),'booking_id',b.id);
  when 'submit_appeal' then
   select * into restriction from private.restrictions where id=(data->>'restriction_id')::uuid and user_id=u and active and reason='cancellation' for update;
   if restriction.id is null then raise exception 'RESTRICTION_NOT_FOUND: There is no active cancellation restriction to appeal.'; end if;
+  perform pg_advisory_xact_lock(hashtextextended('pnc:retention_purge',0));
   insert into private.appeals(user_id,restriction_id,explanation) values(u,restriction.id,private.check_text(data->>'explanation',10,4000,'Appeal explanation')) returning * into appeal;
+  update private.files set purge_claimed_at=null where purge_claimed_at is not null and removed_at is null and private.retention_held('file',id);
   perform private.audit_event(u,'appeal.submitted','appeal',appeal.id); result:=to_jsonb(appeal);
  when 'appeal_decision' then
   perform private.require_admin(); decision:=data->>'decision'; note:=private.check_text(data->>'reason',5,2000,'Decision reason');
@@ -268,6 +332,7 @@ begin
  when 'start_payment' then
   select * into o from private.obligations where id=(data->>'obligation_id')::uuid and consumer_id=u for update;
   if o.id is null or o.status<>'due' then raise exception 'PAYMENT_NOT_DUE: This obligation does not permit a new payment.'; end if;
+  if o.purpose='service' then raise exception 'DIRECT_PAYMENT_ONLY: Pay the provider directly after service completion and submit your payment confirmation in the app.'; end if;
   if exists(select 1 from private.payment_attempts where obligation_id=o.id and status='paid' and duplicate_charge) then raise exception 'PAYMENT_REVIEW_REQUIRED: A verified excess charge must be resolved before another payment.'; end if;
   select * into attempt from private.payment_attempts where obligation_id=o.id and status in ('initiated','pending','unknown') order by created_at desc limit 1;
   if attempt.id is not null then result:=to_jsonb(attempt)||jsonb_build_object('reused',true);
@@ -322,29 +387,62 @@ begin
   when 'booking','completion' then if not exists(select 1 from private.bookings where id=target and (consumer_id=u or provider_id=u)) then raise exception 'FORBIDDEN: This booking is not yours.' using errcode='42501'; end if;
   when 'review' then if not exists(select 1 from private.reviews where id=target and (published or consumer_id=u or provider_id=u)) then raise exception 'ENTITY_NOT_FOUND: This review is unavailable.'; end if;
   when 'message' then if not exists(select 1 from private.messages m join private.conversations c on c.id=m.conversation_id where m.id=target and (c.consumer_id=u or c.provider_id=u)) then raise exception 'FORBIDDEN: This message is private.' using errcode='42501'; end if;
-  when 'payment' then if not exists(select 1 from private.payment_attempts where id=target and consumer_id=u) then raise exception 'FORBIDDEN: This payment is not yours.' using errcode='42501'; end if;
+  when 'conversation' then if not exists(select 1 from private.conversations where id=target and (consumer_id=u or provider_id=u)) then raise exception 'FORBIDDEN: This conversation is private.' using errcode='42501'; end if;
+  when 'payment' then if not exists(select 1 from private.payment_attempts where id=target and consumer_id=u) and not exists(select 1 from private.obligations where id=target and (consumer_id=u or provider_id=u)) then raise exception 'FORBIDDEN: This payment is not yours.' using errcode='42501'; end if;
   when 'account' then if target<>u then raise exception 'FORBIDDEN: Submit your own account issue.' using errcode='42501'; end if;
   else raise exception 'INVALID_ENTITY: Choose a supported report type.'; end case;
+  perform pg_advisory_xact_lock(hashtextextended('pnc:retention_purge',0));
   insert into private.cases(reporter_id,entity_type,entity_id,category,explanation) values(u,decision,target,private.check_text(data->>'category',2,80,'Category'),private.check_text(data->>'explanation',10,4000,'Report explanation')) returning * into cs;
+  update private.files set purge_claimed_at=null where purge_claimed_at is not null and removed_at is null and private.retention_held('file',id);
   insert into private.case_events(case_id,actor_id,action,note) values(cs.id,u,'submitted','Report submitted.'); perform private.audit_event(u,'case.created','case',cs.id); result:=to_jsonb(cs);
  when 'case_decision' then
   perform private.require_admin(); note:=private.check_text(data->>'reason',5,2000,'Case reason'); decision:=data->>'status';
   if decision not in ('investigating','resolved','dismissed') then raise exception 'INVALID_DECISION: Choose investigating, resolved or dismissed.'; end if;
   select * into cs from private.cases where id=target for update; if cs.id is null then raise exception 'CASE_NOT_FOUND: This case is unavailable.'; end if;
+  if cs.entity_type='completion' and decision in ('resolved','dismissed') then
+   select * into b from private.bookings where id=cs.entity_id for update;
+   if b.id is not null and b.status='completion_pending' then
+    if coalesce(data->>'booking_disposition','') not in ('complete','cancel') then
+     raise exception 'BOOKING_DISPOSITION_REQUIRED: Specify booking_disposition ("complete" or "cancel") when closing an active completion dispute.';
+    end if;
+    select * into p from private.policy_versions where id=b.policy_id;
+    if data->>'booking_disposition'='complete' then
+     update private.bookings set status='completed',service_end_at=coalesce(service_end_at,now()),completed_at=now(),updated_at=now() where id=b.id returning * into b;
+     update private.claims set ends_at=greatest(ends_at,now()+(p.turnaround_minutes*interval '1 minute')) where booking_id=b.id;
+     insert into private.obligations(consumer_id,provider_id,booking_id,purpose,amount_minor,fee_basis_points,payment_mode)
+     values(b.consumer_id,b.provider_id,b.id,'service',b.amount_minor,0,'direct') on conflict(booking_id) do nothing;
+     update private.profiles set consecutive_strikes=0,strike_reset_at=now(),updated_at=now() where id=b.consumer_id;
+     delete from private.reminders where booking_id=b.id;
+     perform private.booking_event(b,u,'resolve_completion',note);
+    else
+     update private.bookings set status='cancelled',cancellation_actor=u,cancellation_reason=note,strike_applied=false,updated_at=now() where id=b.id returning * into b;
+     delete from private.reminders where booking_id=b.id;
+     perform private.booking_event(b,u,'dispute_cancelled',note);
+    end if;
+   end if;
+  end if;
   update private.cases set status=decision,assigned_to=u,resolution=note,resolved_at=case when decision in ('resolved','dismissed') then now() else null end where id=cs.id;
-  insert into private.case_events(case_id,actor_id,action,note) values(cs.id,u,decision,note); perform private.audit_event(u,'case.'||decision,'case',cs.id,jsonb_build_object('reason',note));
+  insert into private.case_events(case_id,actor_id,action,note) values(cs.id,u,decision,note); perform private.audit_event(u,'case.'||decision,'case',cs.id,jsonb_build_object('reason',note,'booking_disposition',data->>'booking_disposition'));
   perform private.notify(cs.reporter_id,'case','case',cs.id,'Report updated','Open your report for the investigation outcome.'); result:=jsonb_build_object('id',cs.id,'status',decision);
  when 'moderate_content' then
   perform private.require_admin(); note:=private.check_text(data->>'reason',5,2000,'Moderation reason');
-  select * into cs from private.cases where id=(data->>'case_id')::uuid; if cs.id is null or cs.entity_id<>target or cs.entity_type not in ('review','message') then raise exception 'CASE_REQUIRED: Content moderation needs its matching reported case.'; end if;
+  select * into cs from private.cases where id=(data->>'case_id')::uuid;
+  if cs.id is null or (cs.entity_type='review' and cs.entity_id<>target)
+     or (cs.entity_type='message' and cs.entity_id<>target)
+     or (cs.entity_type='conversation' and not exists(select 1 from private.messages m where m.id=target and m.conversation_id=cs.entity_id))
+     or cs.entity_type not in ('review','message','conversation') then
+   raise exception 'CASE_REQUIRED: Content moderation needs its matching reported case.';
+  end if;
   if cs.entity_type='review' then update private.reviews set published=not coalesce((data->>'hidden')::boolean,true) where id=target;
   else update private.messages set hidden=coalesce((data->>'hidden')::boolean,true) where id=target; end if;
-  perform private.audit_event(u,'content.moderated',cs.entity_type,target,jsonb_build_object('case_id',cs.id,'reason',note,'hidden',coalesce((data->>'hidden')::boolean,true))); result:=jsonb_build_object('id',target);
+  perform private.audit_event(u,'content.moderated',case when cs.entity_type='review' then 'review' else 'message' end,target,jsonb_build_object('case_id',cs.id,'reason',note,'hidden',coalesce((data->>'hidden')::boolean,true))); result:=jsonb_build_object('id',target);
  when 'suspend_user' then
   perform private.require_admin(); target:=(data->>'user_id')::uuid; note:=private.check_text(data->>'reason',5,2000,'Suspension reason');
   decision:=coalesce(data->>'restriction_type','suspension'); if decision not in ('suspension','provider_suspension') or target=u then raise exception 'INVALID_RESTRICTION: Choose another account and a valid suspension type.'; end if;
   insert into private.restrictions(user_id,reason,explanation,created_by) values(target,decision,note,u) returning * into restriction;
-  if decision='provider_suspension' then update private.provider_applications set status='suspended',feedback=note,updated_at=now() where user_id=target; end if;
+  if decision='provider_suspension' then
+   update private.provider_applications set previous_status=case when status<>'suspended' then status else previous_status end,status='suspended',feedback=note,updated_at=now() where user_id=target;
+  end if;
   perform private.audit_event(u,'restriction.suspend','restriction',restriction.id,jsonb_build_object('reason',note));
   perform private.notify(target,'restriction','restriction',restriction.id,'Account privileges restricted','Open your restrictions for the reason and next steps.'); result:=to_jsonb(restriction);
  when 'clear_suspension' then
@@ -352,7 +450,9 @@ begin
   select * into restriction from private.restrictions where id=target and active and reason in ('suspension','provider_suspension') for update;
   if restriction.id is null then raise exception 'RESTRICTION_NOT_FOUND: Review cancellation restrictions through an appeal.'; end if;
   update private.restrictions set active=false,cleared_at=now(),cleared_by=u where id=restriction.id;
-  if restriction.reason='provider_suspension' then update private.provider_applications set status='approved',feedback=note,reviewed_by=u,updated_at=now() where user_id=restriction.user_id; end if;
+  if restriction.reason='provider_suspension' then
+   update private.provider_applications set status=coalesce(previous_status,'draft'),previous_status=null,feedback=note,reviewed_by=u,updated_at=now() where user_id=restriction.user_id and status='suspended';
+  end if;
   perform private.audit_event(u,'restriction.reinstate','restriction',restriction.id,jsonb_build_object('reason',note)); result:=jsonb_build_object('id',restriction.id);
  when 'exempt_cancellation' then
   perform private.require_admin(); select * into b from private.bookings where id=target and status='cancelled' and strike_applied for update;
@@ -375,15 +475,39 @@ begin
   values(true,begins,(data->>'fee_basis_points')::integer,(data->>'cancellation_fine_minor')::bigint,coalesce((data->>'hold_minutes')::integer,30),coalesce((data->>'holds_enabled')::boolean,true),coalesce((data->>'reminder_minutes')::integer,30),coalesce((data->>'unpaid_blocks_new')::boolean,false),coalesce((data->>'emergency_exemptions')::boolean,true),coalesce((data->>'turnaround_minutes')::integer,0),coalesce((data->>'verification_retention_days')::integer,90),coalesce((data->>'chat_retention_days')::integer,180),coalesce((data->>'record_retention_days')::integer,365),u,note) returning * into p;
   perform private.audit_event(u,'policy.approved','policy',p.id,jsonb_build_object('revision',p.revision,'reason',note)); result:=to_jsonb(p);
  when 'request_data','request_closure' then
+  if action='request_closure' then
+   if exists(select 1 from private.bookings where (consumer_id=u or provider_id=u) and status in ('checked_in','in_progress','completion_pending')) then
+    raise exception 'ACTIVE_BOOKING_IN_PROGRESS: Complete or resolve active in-progress bookings before closing your account.';
+   end if;
+   for b in select * from private.bookings where (consumer_id=u or provider_id=u) and status in ('pending','confirmed') for update loop
+    update private.bookings set status='cancelled',cancellation_actor=u,cancellation_reason='Account closure requested',strike_applied=false,updated_at=now() where id=b.id returning * into b;
+    delete from private.reminders where booking_id=b.id;
+    perform private.booking_event(b,u,'cancelled','Account closure requested');
+   end loop;
+  end if;
   insert into private.data_requests(user_id,kind) values(u,case when action='request_data' then 'access' else 'closure' end) returning id into target;
   if action='request_closure' then update private.profiles set account_state='closure_requested',updated_at=now() where id=u; update private.listings set active=false where owner_id=u; end if;
   perform private.audit_event(u,'account.'||action,'account',u,jsonb_build_object('request_id',target)); result:=jsonb_build_object('id',target);
  when 'data_request_decision' then
   perform private.require_admin(); decision:=data->>'status'; note:=private.check_text(data->>'reason',5,2000,'Retention decision');
   if decision not in ('held','completed') then raise exception 'INVALID_DECISION: Choose held or completed.'; end if;
-  update private.data_requests set status=decision,reason=note,completed_at=case when decision='completed' then now() else null end where id=target;
-  if not found then raise exception 'REQUEST_NOT_FOUND: This data request is unavailable.'; end if;
-  perform private.audit_event(u,'data_request.'||decision,'data_request',target,jsonb_build_object('reason',note)); result:=jsonb_build_object('id',target);
+  declare dr private.data_requests; held_now boolean:=false;
+  begin
+   select * into dr from private.data_requests where id=target for update;
+   if dr.id is null then raise exception 'REQUEST_NOT_FOUND: This data request is unavailable.'; end if;
+   held_now:=private.retention_held('account',dr.user_id);
+   if dr.kind='closure' and decision='completed' then
+    if not exists(select 1 from private.profiles where id=dr.user_id and account_state='closed') then
+     raise exception 'CLOSURE_INCOMPLETE: Finalise account closure before marking this closure request completed.';
+    end if;
+    if not held_now then
+     update private.profiles set display_name='Closed account',first_name=null,last_name=null,phone=null,cnic=null,gender=null,updated_at=now() where id=dr.user_id and account_state='closed';
+    end if;
+   end if;
+   update private.data_requests set status=decision,reason=note,completed_at=case when decision='completed' then now() else null end where id=dr.id;
+   perform private.audit_event(u,'data_request.'||decision,'data_request',dr.id,jsonb_build_object('kind',dr.kind,'user_id',dr.user_id,'retention_held',held_now,'reason',note));
+  end;
+  result:=jsonb_build_object('id',target,'status',decision);
  when 'remove_file' then
   select * into f from private.files where id=target and owner_id=u and removed_at is null for update;
   if f.id is null or not private.owns_entity(u,f.entity_type,f.entity_id) then raise exception 'FILE_LOCKED: Submitted evidence cannot be removed.'; end if;

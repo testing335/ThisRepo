@@ -301,7 +301,16 @@ class SavedPage extends StatelessWidget {
 /// - Sticky bottom bar: "Selected · Rs XXX/hr" + bold selection + green "Continue"
 class ListingPage extends StatefulWidget {
   final String id;
-  const ListingPage({super.key, required this.id});
+  final String? initialVehicleId;
+  final DateTime? initialStart;
+  final int initialDurationMinutes;
+  const ListingPage({
+    super.key,
+    required this.id,
+    this.initialVehicleId,
+    this.initialStart,
+    this.initialDurationMinutes = 60,
+  });
 
   @override
   State<ListingPage> createState() => _ListingPageState();
@@ -312,10 +321,22 @@ class _ListingPageState extends State<ListingPage> {
 
   @override
   Widget build(BuildContext context) {
+    final flow = AppScope.of(context).bookingFlow;
+    final evalStart = widget.initialStart ?? flow.slotStart;
+    final evalDuration = widget.initialStart != null
+        ? widget.initialDurationMinutes
+        : flow.durationMinutes;
+    final evalEnd = evalStart?.add(Duration(minutes: evalDuration));
     return Scaffold(
       body: QueryView(
         action: 'listing',
-        data: {'id': widget.id},
+        data: {
+          'id': widget.id,
+          if (evalStart != null && evalEnd != null) ...{
+            'starts_at': evalStart.toUtc().toIso8601String(),
+            'ends_at': evalEnd.toUtc().toIso8601String(),
+          },
+        },
         builder: (context, value) {
           final l = object(value);
           final c = AppScope.of(context);
@@ -346,10 +367,8 @@ class _ListingPageState extends State<ListingPage> {
           final unitMin = whole(l['unit_minutes'] ?? 60);
           final unitSuffix = unitMin == 60 ? 'per hour' : 'per $unitMin min';
           final hasBoth = chargers.isNotEmpty && parkings.isNotEmpty;
-          final chargerShareMinor =
-              hasBoth ? (rateMinor * 0.78).round() : rateMinor;
-          final parkingShareMinor =
-              hasBoth ? rateMinor - chargerShareMinor : rateMinor;
+          // Never invent a 22%/78% split: combined listings use one accepted bundle rate (#21).
+          final bundleRateText = pkrShort(rateMinor);
 
           final selectionSummary = hasBoth
               ? '${selectedCharger?['connector'] ?? 'EV'} + Parking'
@@ -524,10 +543,11 @@ class _ListingPageState extends State<ListingPage> {
                                   isParking: false,
                                   title:
                                       '${ch['connector'] ?? 'EV'} · ${ch['power_kw'] ?? 22} kW',
-                                  subtitle:
-                                      '${ch['capacity'] ?? 1} scheduled slots open',
-                                  price: pkrShort(chargerShareMinor),
-                                  unit: unitSuffix,
+                                  subtitle: ch['remaining_capacity'] != null
+                                      ? '${whole(ch['remaining_capacity'])} of ${whole(ch['capacity'])} slots remaining for chosen window'
+                                      : 'Capacity: ${whole(ch['capacity'])} pooled ${whole(ch['capacity']) == 1 ? 'charger' : 'chargers'}',
+                                  price: hasBoth ? 'Included' : bundleRateText,
+                                  unit: hasBoth ? 'in bundle' : unitSuffix,
                                   onTap: () => setState(
                                     () => _selectedChargerId = '${ch['id']}',
                                   ),
@@ -545,22 +565,16 @@ class _ListingPageState extends State<ListingPage> {
                                 ),
                               ),
                               const SizedBox(height: 10),
-                              for (final pk in (parkings.isNotEmpty
-                                  ? parkings
-                                  : [
-                                      {
-                                        'label': 'Covered parking',
-                                        'capacity': 4,
-                                      },
-                                    ])) ...[
+                              for (final pk in parkings) ...[
                                 _SelectableResourceRow(
                                   selected: true,
                                   isParking: true,
                                   title: '${pk['label'] ?? 'Covered parking'}',
-                                  subtitle:
-                                      '${pk['capacity'] ?? 2} spots open · next to entrance',
-                                  price: pkrShort(parkingShareMinor),
-                                  unit: unitSuffix,
+                                  subtitle: pk['remaining_capacity'] != null
+                                      ? '${whole(pk['remaining_capacity'])} of ${whole(pk['capacity'])} bays remaining for chosen window'
+                                      : 'Capacity: ${whole(pk['capacity'])} pooled ${whole(pk['capacity']) == 1 ? 'bay' : 'bays'}',
+                                  price: hasBoth ? 'Included' : bundleRateText,
+                                  unit: hasBoth ? 'in bundle' : unitSuffix,
                                   onTap: () {},
                                 ),
                                 const SizedBox(height: 10),
@@ -672,6 +686,17 @@ class _ListingPageState extends State<ListingPage> {
                                             color: colors.onSurface,
                                           ),
                                         ),
+                                        if (review['id'] != null) ...[
+                                          const SizedBox(height: 6),
+                                          Align(
+                                            alignment: Alignment.centerRight,
+                                            child: reportButton(
+                                              context,
+                                              'review',
+                                              '${review['id']}',
+                                            ),
+                                          ),
+                                        ],
                                       ],
                                     ),
                                   ),
@@ -766,6 +791,11 @@ class _ListingPageState extends State<ListingPage> {
                                       QuotePage(
                                         listing: l,
                                         selectionLabel: selectionSummary,
+                                        initialVehicleId:
+                                            widget.initialVehicleId ??
+                                                flow.selectedVehicleId,
+                                        initialStart: evalStart,
+                                        initialDurationMinutes: evalDuration,
                                       ),
                                     )
                                 : null,
