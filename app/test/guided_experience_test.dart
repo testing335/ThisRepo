@@ -8,6 +8,7 @@ import 'package:park_n_charge/core/theme.dart';
 import 'package:park_n_charge/features/account.dart';
 import 'package:park_n_charge/features/auth.dart';
 import 'package:park_n_charge/features/bookings.dart';
+import 'package:park_n_charge/features/plan_route.dart';
 import 'package:park_n_charge/features/shell.dart';
 import 'package:park_n_charge/main.dart';
 import 'package:park_n_charge/shared/map_view.dart';
@@ -29,11 +30,25 @@ class GuidedFlowApi extends journey.JourneyApi {
     },
   ];
 
+  static const secondHubId = '44444444-4444-4444-8444-444444444499';
+  static final secondListing = <String, dynamic>{
+    ...journey.demoListing,
+    'id': secondHubId,
+    'title': 'Liberty EV Courtyard',
+    'address': 'Liberty Market, Gulberg III, Lahore',
+    'latitude': 31.5112,
+    'longitude': 74.3424,
+    'rate_minor': 50000,
+  };
+
   @override
   Future<dynamic> read(String action, [Json data = const {}]) async {
     requests.add({'action': action, ...data});
     if (action == 'search') {
-      return emptySearch ? <Json>[] : [journey.demoListing];
+      return emptySearch ? <Json>[] : [journey.demoListing, secondListing];
+    }
+    if (action == 'listing' && data['id'] == secondHubId) {
+      return secondListing;
     }
     if (action == 'provider_bookings') {
       return [journey.bookingFixture('pending')];
@@ -240,11 +255,11 @@ void main() {
         findsOneWidget,
       );
 
-      // Advance to Page 4: Available resources
+      // Advance to Page 5: Available resources
       await tester.tap(find.byKey(const ValueKey('show-available-resources')));
       await tester.pumpAndSettle();
       expect(find.text('Gulberg courtyard'), findsOneWidget);
-      expect(find.text('Approved'), findsOneWidget);
+      expect(find.text('Approved'), findsWidgets);
 
       // Open Page 5: Resource Selection
       await tester.tap(find.text('Gulberg courtyard'));
@@ -324,6 +339,65 @@ void main() {
       expect(find.text('BYD Atto 3'), findsOneWidget);
       expect(find.text('Default'), findsOneWidget);
       expect(find.text('+ Add vehicle'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'Updated 11-screen flow: Location screen opens Plan a route (Page 4/11), switches stops on blue MapLibre route, and continues to Listing',
+    (tester) async {
+      final api = (await tester.runAsync(() async => GuidedFlowApi()))!;
+      addTearDown(() => tester.runAsync(api.client.dispose));
+
+      await mountGuidedApp(tester, api);
+
+      // Page 2 -> Page 3
+      await tester.tap(find.byKey(const ValueKey('service-combined')));
+      await tester.pumpAndSettle();
+      expect(find.text('Plan a route?'), findsOneWidget);
+      expect(find.text('Plan →'), findsOneWidget);
+
+      // Tap Plan a route? -> Page 4 / 11
+      await tester.tap(find.byKey(const ValueKey('plan-route-card')));
+      await tester.pumpAndSettle();
+      expect(find.text('Plan a route'), findsOneWidget);
+      expect(
+        find.text('Current location → Service → Destination'),
+        findsOneWidget,
+      );
+      expect(find.textContaining('Full blue route:'), findsOneWidget);
+      expect(find.text('Stop added ✓'), findsOneWidget);
+      expect(find.text('CHARGERS ALONG YOUR ROUTE'), findsOneWidget);
+      expect(find.byType(PncMap), findsOneWidget);
+
+      // Tap second corridor hub -> updates route stop & sticky CTA
+      final secondCard =
+          find.byKey(const ValueKey('corridor-hub-${GuidedFlowApi.secondHubId}'));
+      await tester.ensureVisible(secondCard);
+      await tester.tap(secondCard);
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Select Liberty EV Courtyard & continue'),
+        findsOneWidget,
+      );
+
+      // Continue straight to Page 6 / 11 (Resource Selection)
+      await tester.tap(find.byKey(const ValueKey('plan-route-continue')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('listing-continue-btn')), findsOneWidget);
+      expect(tester.takeException(), isNull);
+
+      // Also verify PlanRoutePage renders cleanly at 320px width
+      await tester.pumpWidget(const SizedBox());
+      await mountGuidedApp(
+        tester,
+        api,
+        width: 320,
+        home: PlanRoutePage(
+          routeLoader: (pts) async => pts,
+        ),
+      );
+      expect(find.text('Plan a route'), findsOneWidget);
+      expect(tester.takeException(), isNull);
     },
   );
 }

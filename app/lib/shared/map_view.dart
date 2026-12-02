@@ -43,6 +43,7 @@ final class MapPin {
   final String badgeText;
   final String serviceType;
   final bool selected;
+  final Color? selectedColor;
   final MapPinKind kind;
   final VoidCallback? onTap;
 
@@ -53,6 +54,7 @@ final class MapPin {
     this.badgeText = '',
     this.serviceType = 'parking',
     this.selected = false,
+    this.selectedColor,
     this.kind = MapPinKind.spot,
     this.onTap,
   });
@@ -65,6 +67,9 @@ class PncMap extends StatefulWidget {
   final GeoPoint center;
   final List<MapPin> pins;
   final List<GeoPoint> route;
+  final Color? routeColor;
+  final Color? borderColor;
+  final Widget? bottomOverlay;
   final ValueChanged<GeoPoint>? onTap;
   final double? height;
   final double zoom;
@@ -80,6 +85,9 @@ class PncMap extends StatefulWidget {
     required this.center,
     this.pins = const [],
     this.route = const [],
+    this.routeColor,
+    this.borderColor,
+    this.bottomOverlay,
     this.onTap,
     this.height = 240,
     this.zoom = 13.2,
@@ -250,12 +258,14 @@ class _PncMapState extends State<PncMap> {
         center: widget.center,
         pins: widget.pins,
         route: widget.route,
+        routeColor: widget.routeColor ?? PncPalette.emerald,
         radiusKm: widget.radiusKm,
         onTap: widget.onTap,
         padding: widget.mapPadding,
       );
     } else {
       final dark = theme.brightness == Brightness.dark;
+      final activeRouteColor = widget.routeColor ?? PncPalette.emerald;
       final routePts = widget.route.map(_geo).toList(growable: false);
       final layers = <ml.Layer<ml.Feature<ml.Geometry>>>[];
 
@@ -299,9 +309,9 @@ class _PncMapState extends State<PncMap> {
               ml.Feature(geometry: ml.LineString.from(routePts)),
             ],
             color: ml.Expression.literal(
-              PncPalette.emerald.withValues(alpha: 0.28),
+              activeRouteColor.withValues(alpha: 0.28),
             ),
-            width: const ml.Expression.literal(10.0),
+            width: const ml.Expression.literal(12.0),
           ),
         );
         layers.add(
@@ -310,8 +320,19 @@ class _PncMapState extends State<PncMap> {
             polylines: [
               ml.Feature(geometry: ml.LineString.from(routePts)),
             ],
-            color: const ml.Expression.literal(PncPalette.emerald),
-            width: const ml.Expression.literal(4.5),
+            color: ml.Expression.literal(activeRouteColor),
+            width: const ml.Expression.literal(5.5),
+          ),
+        );
+        layers.add(
+          ml.PolylineLayer(
+            id: 'pnc-route-dash',
+            polylines: [
+              ml.Feature(geometry: ml.LineString.from(routePts)),
+            ],
+            color: ml.Expression.literal(Colors.white.withValues(alpha: 0.65)),
+            width: const ml.Expression.literal(1.6),
+            dashArray: const ml.Expression.literal([2.5, 2.5]),
           ),
         );
       }
@@ -321,7 +342,7 @@ class _PncMapState extends State<PncMap> {
           if (pin.kind == MapPinKind.spot)
             ml.Marker(
               point: _geo(pin.point),
-              size: const Size(156, 44),
+              size: const Size(220, 44),
               alignment: Alignment.bottomCenter,
               child: Align(
                 alignment: Alignment.bottomCenter,
@@ -464,6 +485,20 @@ class _PncMapState extends State<PncMap> {
       );
     }
 
+    final framed = widget.bottomOverlay == null
+        ? surface
+        : Stack(
+            children: [
+              Positioned.fill(child: surface),
+              Positioned(
+                left: 10,
+                right: 10,
+                bottom: 10,
+                child: widget.bottomOverlay!,
+              ),
+            ],
+          );
+
     final clipped = Semantics(
       label: widget.label,
       child: widget.rounded
@@ -472,12 +507,14 @@ class _PncMapState extends State<PncMap> {
               child: DecoratedBox(
                 decoration: BoxDecoration(
                   borderRadius: BorderRadius.circular(20),
-                  border: Border.all(color: accent.hairline),
+                  border: Border.all(
+                    color: widget.borderColor ?? accent.hairline,
+                  ),
                 ),
-                child: surface,
+                child: framed,
               ),
             )
-          : surface,
+          : framed,
     );
 
     if (widget.height == null) return clipped;
@@ -497,7 +534,7 @@ class _RouteDotMarker extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final fill = isOrigin ? PncPalette.mapBlueDot : PncPalette.emerald;
+    final fill = isOrigin ? PncPalette.mapBlueDot : const Color(0xFF0D1713);
     return Container(
       width: 30,
       height: 30,
@@ -615,6 +652,7 @@ class _InteractivePreviewMap extends StatelessWidget {
   final GeoPoint center;
   final List<MapPin> pins;
   final List<GeoPoint> route;
+  final Color routeColor;
   final double? radiusKm;
   final ValueChanged<GeoPoint>? onTap;
   final EdgeInsets padding;
@@ -624,6 +662,7 @@ class _InteractivePreviewMap extends StatelessWidget {
     required this.center,
     required this.pins,
     required this.route,
+    required this.routeColor,
     required this.radiusKm,
     required this.onTap,
     required this.padding,
@@ -688,7 +727,7 @@ class _InteractivePreviewMap extends StatelessWidget {
                   child: CustomPaint(
                     painter: _StyledMapCanvasPainter(
                       dark: dark,
-                      routeColor: PncPalette.emerald,
+                      routeColor: routeColor,
                       routeOffsets: route.map(project).toList(),
                       showRadiusRing: radiusKm != null && radiusKm! > 0,
                       centerOffset: project(center),
@@ -884,13 +923,20 @@ class _PointerMarkerWidget extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final selected = pin.selected;
-    final bg = selected ? PncPalette.emerald : const Color(0xFF0D1713);
-    final fg = selected ? PncPalette.emeraldOnBright : Colors.white;
-    final iconColor = selected
-        ? PncPalette.emeraldOnBright
-        : (pin.serviceType == 'parking'
-            ? PncPalette.parkingBlueLight
-            : PncPalette.chargingLime);
+    final customSelected = selected && pin.selectedColor != null;
+    final bg = customSelected
+        ? pin.selectedColor!
+        : (selected ? PncPalette.emerald : const Color(0xFF0D1713));
+    final fg = customSelected
+        ? Colors.white
+        : (selected ? PncPalette.emeraldOnBright : Colors.white);
+    final iconColor = customSelected
+        ? PncPalette.chargingLime
+        : selected
+            ? PncPalette.emeraldOnBright
+            : (pin.serviceType == 'parking'
+                ? PncPalette.parkingBlueLight
+                : PncPalette.chargingLime);
 
     final prefix = switch (pin.serviceType) {
       'charging' => '⚡',

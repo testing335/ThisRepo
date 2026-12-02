@@ -16,6 +16,7 @@ import '../shared/map_view.dart';
 import '../shared/widgets.dart';
 import 'explore.dart';
 import 'messages.dart';
+import 'plan_route.dart';
 
 /// Curated Lahore pilot hubs so manual location search works instantly even
 /// offline or before geocoding completes.
@@ -1270,6 +1271,102 @@ class _LocationDiscoveryStepState extends State<_LocationDiscoveryStep> {
                   const SizedBox(height: 8),
                   Info(_gpsError!, warning: true),
                 ],
+                const SizedBox(height: 10),
+                // Blue "Plan a route?" card matching Consumer PDF Page 3 / 11
+                Material(
+                  key: const ValueKey('plan-route-card'),
+                  color: dark
+                      ? PncPalette.parkingSoftDark
+                      : const Color(0xFFF2F7FF),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(14),
+                    side: BorderSide(
+                      color: PncPalette.parkingBlue.withValues(alpha: 0.7),
+                      width: 1.3,
+                    ),
+                  ),
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(14),
+                    onTap: () => openPage<void>(
+                      context,
+                      PlanRoutePage(gpsLoader: widget.gpsLoader),
+                    ),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 13,
+                        vertical: 11,
+                      ),
+                      child: Row(
+                        children: [
+                          Container(
+                            width: 38,
+                            height: 38,
+                            decoration: BoxDecoration(
+                              color: PncPalette.parkingBlue,
+                              borderRadius: BorderRadius.circular(11),
+                            ),
+                            alignment: Alignment.center,
+                            child: const Icon(
+                              Icons.alt_route_rounded,
+                              color: Colors.white,
+                              size: 20,
+                            ),
+                          ),
+                          const SizedBox(width: 11),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  'Plan a route?',
+                                  style: t.textTheme.titleSmall?.copyWith(
+                                    color: dark
+                                        ? PncPalette.parkingBlueLight
+                                        : PncPalette.parkingInkLight,
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
+                                Text(
+                                  flow.serviceType == 'parking'
+                                      ? 'Find parking between two locations'
+                                      : 'Find chargers between two locations',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: t.textTheme.labelSmall?.copyWith(
+                                    color: dark
+                                        ? PncPalette.darkMuted
+                                        : PncPalette.parkingInkLight
+                                            .withValues(alpha: 0.8),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Container(
+                            key: const ValueKey('plan-route-button'),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 13,
+                              vertical: 8,
+                            ),
+                            decoration: BoxDecoration(
+                              color: PncPalette.parkingBlue,
+                              borderRadius: BorderRadius.circular(99),
+                            ),
+                            child: const Text(
+                              'Plan →',
+                              style: TextStyle(
+                                color: Colors.white,
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
                 const SizedBox(height: 12),
                 // Filter pills row
                 SingleChildScrollView(
