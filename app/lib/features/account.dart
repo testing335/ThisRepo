@@ -229,15 +229,6 @@ class AccountPage extends StatelessWidget {
                       const ProviderApplicationPage(),
                     ),
                   ),
-                if (c.administrator) ...[
-                  Divider(height: 1, indent: 56, color: accent.hairline),
-                  _ProfileRow(
-                    icon: Icons.admin_panel_settings_outlined,
-                    title: 'Admin workspace',
-                    subtitle: 'Verification queues, reports & policies',
-                    onTap: () => c.setWorkspace('admin'),
-                  ),
-                ],
                 Divider(height: 1, indent: 56, color: accent.hairline),
                 _ProfileRow(
                   icon: Icons.help_outline_rounded,

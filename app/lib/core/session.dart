@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -280,7 +281,7 @@ class AppController extends ChangeNotifier {
 
   void setWorkspace(String next) {
     if (next == 'provider' && !canViewProviderWorkspace) return;
-    if (next == 'admin' && !administrator) return;
+    if (next == 'admin' && (!kIsWeb || !administrator)) return;
     if (workspace == next) return;
     workspace = next;
     notifyListeners();

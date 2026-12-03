@@ -4,7 +4,9 @@ import 'package:park_n_charge/core/domain.dart';
 import 'package:park_n_charge/core/session.dart';
 import 'package:park_n_charge/core/theme.dart';
 import 'package:park_n_charge/data/api.dart';
+import 'package:park_n_charge/features/account.dart';
 import 'package:park_n_charge/features/admin.dart';
+import 'package:park_n_charge/features/shell.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 class _AdminFixtureApi extends PncApi {
@@ -429,6 +431,58 @@ void main() {
       expect(find.text('Amount confirmed by both'), findsOneWidget);
       expect(find.text('Protected Append-Only Audit Log (UTC)'), findsOneWidget);
       expect(find.text('Export aggregate report'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'Web-only isolation: AdminWebEntry renders Step 1 credentials when signed out; Android hides Admin workspace',
+    (tester) async {
+      tester.view.physicalSize = const Size(1280, 820);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final api = (await tester.runAsync(() async => _AdminFixtureApi()))!;
+      addTearDown(() => tester.runAsync(api.client.dispose));
+      final controller = AppController(api)
+        ..profile = {
+          'id': 'admin-1',
+          'display_name': 'Admin #A-04',
+          'is_admin': true,
+        };
+      addTearDown(controller.dispose);
+
+      // 1. On Android/non-web (!kIsWeb), switching workspace to 'admin' is blocked
+      controller.setWorkspace('admin');
+      expect(controller.workspace, 'consumer');
+
+      // 2. Android AccountPage and PncDrawer never expose 'Admin workspace'
+      await tester.pumpWidget(
+        _wrapDesktop(controller, const AccountPage(), Brightness.dark),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Admin workspace'), findsNothing);
+
+      await tester.pumpWidget(
+        _wrapDesktop(
+          controller,
+          PncDrawer(onSelectWorkspace: (_) {}),
+          Brightness.dark,
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Admin workspace'), findsNothing);
+      expect(find.byKey(const ValueKey('drawer-workspace-admin')), findsNothing);
+
+      // 3. Dedicated Web entry (AdminWebEntry) renders Step 1 Admin Sign-In when signed out
+      await tester.pumpWidget(
+        _wrapDesktop(controller, const AdminWebEntry(), Brightness.dark),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Administrator Sign-In'), findsOneWidget);
+      expect(find.text('Step 1 of 2 · Administrator Credentials'), findsOneWidget);
+      expect(find.text('Web Desktop Console Only'), findsOneWidget);
+      expect(find.byKey(const ValueKey('admin-web-email')), findsOneWidget);
     },
   );
 }

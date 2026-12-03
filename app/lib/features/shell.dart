@@ -8,7 +8,6 @@ import '../core/theme.dart';
 import '../shared/consumer.dart';
 import '../shared/widgets.dart';
 import 'account.dart';
-import 'admin.dart';
 import 'bookings.dart';
 import 'explore.dart';
 import 'guided_booking.dart';
@@ -167,21 +166,9 @@ class _ShellState extends State<Shell> {
       );
     }
 
-    // Admin Workspace — Dedicated 8-screen Administrator Operations Console
-    // (MFA Gate Page 1/8 + persistent desktop sidebar rail Pages 2–8).
-    if (c.workspace == 'admin') {
-      return Scaffold(
-        key: _scaffoldKey,
-        drawer: isRtl ? menuDrawer : null,
-        endDrawer: isRtl ? null : menuDrawer,
-        body: AdminGate(
-          child: AdminConsole(onOpenMenu: _openMenu),
-        ),
-      );
-    }
-
     // Provider Workspace (4 bottom tabs matching Provider PDF Pages 3, 9, 10:
-    // Dashboard, Requests, Earnings, Profile)
+    // Dashboard, Requests, Earnings, Profile).
+    // Note: Administrator Operations Console is strictly Web-only (AdminWebEntry).
     final pages = [
       ProviderDashboard(onOpenMenu: _openMenu),
       const SafeArea(bottom: false, child: BookingsPage(provider: true)),
@@ -267,11 +254,7 @@ class PncDrawer extends StatelessWidget {
     final displayName = '${p['display_name'] ?? "Park N' Charge"}';
     final email = '${c.api.client.auth.currentUser?.email ?? ''}';
     final strikes = whole(p['consecutive_strikes']);
-    final roleLabel = c.administrator
-        ? 'Admin'
-        : c.provider
-            ? 'Provider'
-            : 'Consumer';
+    final roleLabel = c.provider ? 'Provider' : 'Consumer';
 
     Future<void> openFromDrawer(Widget page) async {
       Navigator.of(context).pop();
@@ -288,13 +271,16 @@ class PncDrawer extends StatelessWidget {
           children: [
             Row(
               children: [
-                Text(
-                  'Profile & Menu',
-                  style: t.textTheme.titleLarge?.copyWith(
-                    fontWeight: FontWeight.w800,
+                Expanded(
+                  child: Text(
+                    'Profile & Menu',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: t.textTheme.titleLarge?.copyWith(
+                      fontWeight: FontWeight.w800,
+                    ),
                   ),
                 ),
-                const Spacer(),
                 IconButton(
                   tooltip: 'Close menu',
                   onPressed: () => Navigator.of(context).pop(),
@@ -420,7 +406,7 @@ class PncDrawer extends StatelessWidget {
                       onTap: () =>
                           openFromDrawer(const ProviderApplicationPage()),
                     ),
-                  if (c.canViewProviderWorkspace || c.administrator) ...[
+                  if (c.canViewProviderWorkspace) ...[
                     _DrawerRow(
                       key: const ValueKey('drawer-workspace-consumer'),
                       icon: Icons.directions_car_outlined,
@@ -428,31 +414,19 @@ class PncDrawer extends StatelessWidget {
                       active: c.workspace == 'consumer',
                       onTap: () => onSelectWorkspace('consumer'),
                     ),
-                    if (c.canViewProviderWorkspace) ...[
-                      Divider(height: 1, indent: 48, color: accent.hairline),
-                      _DrawerRow(
-                        key: const ValueKey('drawer-workspace-provider'),
-                        icon: Icons.storefront_outlined,
-                        title: c.providerSuspended
-                            ? 'Provider workspace (Read-only)'
-                            : 'Provider workspace',
-                        subtitle: c.providerSuspended
-                            ? 'View existing bookings & payment history'
-                            : null,
-                        active: c.workspace == 'provider',
-                        onTap: () => onSelectWorkspace('provider'),
-                      ),
-                    ],
-                    if (c.administrator) ...[
-                      Divider(height: 1, indent: 48, color: accent.hairline),
-                      _DrawerRow(
-                        key: const ValueKey('drawer-workspace-admin'),
-                        icon: Icons.admin_panel_settings_outlined,
-                        title: 'Admin workspace',
-                        active: c.workspace == 'admin',
-                        onTap: () => onSelectWorkspace('admin'),
-                      ),
-                    ],
+                    Divider(height: 1, indent: 48, color: accent.hairline),
+                    _DrawerRow(
+                      key: const ValueKey('drawer-workspace-provider'),
+                      icon: Icons.storefront_outlined,
+                      title: c.providerSuspended
+                          ? 'Provider workspace (Read-only)'
+                          : 'Provider workspace',
+                      subtitle: c.providerSuspended
+                          ? 'View existing bookings & payment history'
+                          : null,
+                      active: c.workspace == 'provider',
+                      onTap: () => onSelectWorkspace('provider'),
+                    ),
                   ],
                   Divider(height: 1, indent: 48, color: accent.hairline),
                   _DrawerRow(
@@ -475,10 +449,13 @@ class PncDrawer extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 12),
-            Row(
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
               children: [
                 const LanguagePill(),
-                const Spacer(),
                 TextButton.icon(
                   key: const ValueKey('drawer-sign-out'),
                   onPressed: () async {

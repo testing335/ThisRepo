@@ -92,3 +92,15 @@ jobs:
           path: Park-N-Charge-demo.apk
           retention-days: 30
           if-no-files-found: error
+
+      - name: Build Web Admin Console
+        working-directory: app
+        run: flutter build web --release --dart-define-from-file=config.ci.json
+
+      - name: Upload Park-N-Charge-admin-web
+        uses: actions/upload-artifact@v4
+        with:
+          name: Park-N-Charge-admin-web
+          path: app/build/web
+          retention-days: 30
+          if-no-files-found: error

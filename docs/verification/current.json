@@ -27,8 +27,8 @@
   },
   "current_source": {
     "version": "1.0.0+6",
-    "scope": "MapLibre vector maps, 11-screen consumer & 10-screen provider flows, 8-screen Administrator Operations Console, direct-payment dual confirmations, and audit remediation + recheck fixes",
-    "flutter_verification": "local strict analysis and full widget/regression test suite (86 Flutter tests); hosted DB/pgTAP and full end-to-end live acceptance pending",
+    "scope": "MapLibre vector maps, 11-screen consumer & 10-screen provider Android flows, dedicated Web-only 8-screen Administrator Operations Console, direct-payment dual confirmations, and audit remediation + recheck fixes",
+    "flutter_verification": "local strict analysis, full widget/regression test suite (87 Flutter tests), and release Web Admin Console build; hosted DB/pgTAP and full end-to-end live acceptance pending",
     "configuration_tests": 5,
     "configuration_result": "passed locally",
     "node_tests": 24,

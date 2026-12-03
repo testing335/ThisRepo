@@ -11,6 +11,471 @@ import '../shared/widgets.dart';
 import '../shared/forms.dart';
 import 'admin_sections.dart';
 
+/// Web-only Administrator Operations Console entry point (`kIsWeb`).
+/// Enforces:
+/// 1. Dedicated Step 1 of 2 Admin Sign-In screen (no consumer signup/UI)
+/// 2. Server-verified `is_admin` role check (non-admins are denied on web)
+/// 3. Step 2 of 2 Authenticator MFA verification (`AdminGate`)
+/// 4. Full 8-screen Operations Console (`AdminConsole`)
+class AdminWebEntry extends StatefulWidget {
+  const AdminWebEntry({super.key});
+
+  @override
+  State<AdminWebEntry> createState() => _AdminWebEntryState();
+}
+
+class _AdminWebEntryState extends State<AdminWebEntry> {
+  final _email = TextEditingController();
+  final _password = TextEditingController();
+  bool _obscure = true;
+
+  @override
+  void dispose() {
+    _email.dispose();
+    _password.dispose();
+    super.dispose();
+  }
+
+  Widget _heroShell(BuildContext context, {required Widget rightCard}) =>
+      Scaffold(
+        body: Container(
+          decoration: const BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: [Color(0xFF061710), Color(0xFF0A1410), Color(0xFF08110E)],
+            ),
+          ),
+          child: SafeArea(
+            child: LayoutBuilder(
+              builder: (context, box) {
+                final wide = box.maxWidth >= 860;
+                final hero = _AdminAuthHero();
+                return SingleChildScrollView(
+                  padding: EdgeInsets.all(wide ? 36 : 18),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Align(
+                        alignment: Alignment.centerRight,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 6,
+                          ),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFF101C17),
+                            borderRadius: BorderRadius.circular(999),
+                            border: Border.all(color: const Color(0xFF21372D)),
+                          ),
+                          child: const Text(
+                            '1 / 8 · ADMIN AUTH & MFA',
+                            style: TextStyle(
+                              color: Color(0xFF9EB3A8),
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w700,
+                              letterSpacing: 0.5,
+                            ),
+                          ),
+                        ),
+                      ),
+                      SizedBox(height: wide ? 28 : 16),
+                      if (wide)
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.center,
+                          children: [
+                            Expanded(flex: 6, child: hero),
+                            const SizedBox(width: 36),
+                            Expanded(flex: 5, child: rightCard),
+                          ],
+                        )
+                      else ...[
+                        hero,
+                        const SizedBox(height: 20),
+                        rightCard,
+                      ],
+                    ],
+                  ),
+                );
+              },
+            ),
+          ),
+        ),
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    final c = AppScope.of(context);
+
+    // Step 1 of 2: Signed out -> Dedicated Administrator Sign-In
+    if (!c.signedIn) {
+      return _heroShell(
+        context,
+        rightCard: Container(
+          padding: const EdgeInsets.all(24),
+          decoration: BoxDecoration(
+            color: const Color(0xFF101C17),
+            borderRadius: BorderRadius.circular(22),
+            border: Border.all(color: const Color(0xFF21372D)),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const Wrap(
+                spacing: 8,
+                runSpacing: 6,
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Administrator Sign-In',
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontSize: 20,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                      SizedBox(height: 2),
+                      Text(
+                        'Step 1 of 2 · Administrator Credentials',
+                        style: TextStyle(
+                          color: Color(0xFF8AA297),
+                          fontSize: 12.5,
+                        ),
+                      ),
+                    ],
+                  ),
+                  PncBadgePill('Staging', tone: PncTone.amber),
+                ],
+              ),
+              const SizedBox(height: 18),
+              TextField(
+                key: const ValueKey('admin-web-email'),
+                controller: _email,
+                keyboardType: TextInputType.emailAddress,
+                style: const TextStyle(color: Colors.white),
+                decoration: const InputDecoration(
+                  labelText: 'Administrator email',
+                  hintText: 'admin.ops@parkncharge.pk',
+                  labelStyle: TextStyle(color: Color(0xFF9EB3A8)),
+                ),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                key: const ValueKey('admin-web-password'),
+                controller: _password,
+                obscureText: _obscure,
+                style: const TextStyle(color: Colors.white),
+                decoration: InputDecoration(
+                  labelText: 'Password',
+                  labelStyle: const TextStyle(color: Color(0xFF9EB3A8)),
+                  suffixIcon: IconButton(
+                    icon: Icon(
+                      _obscure
+                          ? Icons.visibility_outlined
+                          : Icons.visibility_off_outlined,
+                      color: const Color(0xFF9EB3A8),
+                    ),
+                    onPressed: () => setState(() => _obscure = !_obscure),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 18),
+              TaskButton(
+                key: const ValueKey('admin-web-signin-btn'),
+                label: 'Continue to MFA verification',
+                task: (_) async {
+                  final e = _email.text.trim();
+                  if (!e.contains('@') || _password.text.length < 8) {
+                    throw const FormatException(
+                      'Enter your administrator email and password.',
+                    );
+                  }
+                  await c.api.client.auth.signInWithPassword(
+                    email: e,
+                    password: _password.text,
+                  );
+                  _password.clear();
+                  await c.refresh();
+                },
+              ),
+              const SizedBox(height: 14),
+              const Wrap(
+                spacing: 8,
+                runSpacing: 4,
+                alignment: WrapAlignment.spaceBetween,
+                children: [
+                  Text(
+                    'Rate-limited login protection active',
+                    style: TextStyle(color: Color(0xFF7B9488), fontSize: 11.5),
+                  ),
+                  Text(
+                    'Web Desktop Console Only',
+                    style: TextStyle(color: Color(0xFF7B9488), fontSize: 11.5),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    if (c.error != null) {
+      return _heroShell(
+        context,
+        rightCard: Container(
+          padding: const EdgeInsets.all(24),
+          decoration: BoxDecoration(
+            color: const Color(0xFF101C17),
+            borderRadius: BorderRadius.circular(22),
+            border: Border.all(color: const Color(0xFF21372D)),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const Text(
+                'Session error',
+                style: TextStyle(
+                  color: Colors.white,
+                  fontSize: 20,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+              const SizedBox(height: 10),
+              Info(c.error!, warning: true),
+              const SizedBox(height: 14),
+              TaskButton(
+                label: 'Reload administrator session',
+                task: (_) async => c.refresh(),
+              ),
+              const SizedBox(height: 8),
+              OutlinedButton(
+                onPressed: () => c.logout(),
+                child: const Text('Sign out'),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    if (c.profile.isEmpty) {
+      return const Scaffold(
+        backgroundColor: Color(0xFF0A1410),
+        body: Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              CircularProgressIndicator(color: PncPalette.emerald),
+              SizedBox(height: 14),
+              Text(
+                'Verifying administrator privileges…',
+                style: TextStyle(color: Color(0xFF9EB3A8)),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    // Non-admin accounts are denied access on the web Admin Console.
+    if (!c.administrator) {
+      return _heroShell(
+        context,
+        rightCard: Container(
+          padding: const EdgeInsets.all(24),
+          decoration: BoxDecoration(
+            color: const Color(0xFF101C17),
+            borderRadius: BorderRadius.circular(22),
+            border: Border.all(color: PncPalette.redInk.withValues(alpha: 0.5)),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const Row(
+                children: [
+                  Icon(Icons.lock_outline_rounded, color: Color(0xFFF87171)),
+                  SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'Administrator role required',
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontSize: 19,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              const Text(
+                'This desktop web workspace is restricted to role-assigned Park N\' Charge administrators. Consumer and Provider accounts should use the Park N\' Charge Android app.',
+                style: TextStyle(color: Color(0xFF9EB3A8), height: 1.45),
+              ),
+              const SizedBox(height: 18),
+              TaskButton(
+                key: const ValueKey('admin-web-denied-signout'),
+                label: 'Sign out',
+                destructive: true,
+                task: (_) async => c.logout(),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    // Authorised admin -> Step 2 of 2 MFA Gate -> Full 8-screen Operations Console
+    return const Scaffold(
+      body: AdminGate(child: AdminConsole()),
+    );
+  }
+}
+
+class _AdminAuthHero extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      Row(
+        children: [
+          Container(
+            width: 44,
+            height: 44,
+            decoration: BoxDecoration(
+              color: PncPalette.emerald,
+              borderRadius: BorderRadius.circular(13),
+            ),
+            child: const Icon(
+              Icons.bolt_rounded,
+              color: Color(0xFF042214),
+              size: 26,
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                RichText(
+                  text: const TextSpan(
+                    style: TextStyle(
+                      fontSize: 20,
+                      fontWeight: FontWeight.w800,
+                      color: Colors.white,
+                    ),
+                    children: [
+                      TextSpan(text: 'Park '),
+                      TextSpan(
+                        text: "N' ",
+                        style: TextStyle(color: PncPalette.emerald),
+                      ),
+                      TextSpan(text: 'Charge'),
+                    ],
+                  ),
+                ),
+                const Text(
+                  'Administrator Operations Console · Lahore pilot · Staging',
+                  style: TextStyle(color: Color(0xFF8AA297), fontSize: 12),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+      const SizedBox(height: 28),
+      const Text(
+        'Authorised governance for verification, moderation & case resolution.',
+        style: TextStyle(
+          color: Colors.white,
+          fontSize: 28,
+          fontWeight: FontWeight.w800,
+          height: 1.18,
+          letterSpacing: -0.6,
+        ),
+      ),
+      const SizedBox(height: 14),
+      const Text(
+        'Restricted to role-assigned administrators. Every verification, listing approval, moderation action, and payment confirmation case decision is recorded in the append-only audit log.',
+        style: TextStyle(
+          color: Color(0xFF9EB3A8),
+          fontSize: 14,
+          height: 1.5,
+        ),
+      ),
+      const SizedBox(height: 22),
+      LayoutBuilder(
+        builder: (context, box) {
+          final cols = box.maxWidth >= 420 ? 2 : 1;
+          final tileW = (box.maxWidth - 12 * (cols - 1)) / cols;
+          Widget card(String title, String body, Color accent) => Container(
+            width: tileW,
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: const Color(0xFF101C17),
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: const Color(0xFF1F332A)),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  style: TextStyle(
+                    color: accent,
+                    fontSize: 13,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+                const SizedBox(height: 5),
+                Text(
+                  body,
+                  style: const TextStyle(
+                    color: Color(0xFF9EB3A8),
+                    fontSize: 12,
+                    height: 1.4,
+                  ),
+                ),
+              ],
+            ),
+          );
+          return Wrap(
+            spacing: 12,
+            runSpacing: 12,
+            children: [
+              card(
+                'MFA Enforced',
+                '6-digit authenticator code required on every admin sign-in',
+                PncPalette.emeraldBright,
+              ),
+              card(
+                'Server-Side RBAC',
+                'Admin privileges verified by backend on every action',
+                PncPalette.emeraldBright,
+              ),
+              card(
+                'Desktop Workspace',
+                'Chrome, Edge & Firefox desktop (1024–1920 px)',
+                const Color(0xFF60A5FA),
+              ),
+              card(
+                'Lahore pilot · Staging',
+                'Defence build · Isolated staging database & keys',
+                const Color(0xFFFBBF24),
+              ),
+            ],
+          );
+        },
+      ),
+    ],
+  );
+}
+
 /// Page 1 / 8 — Admin Auth & MFA:
 /// Authorised desktop/responsive MFA verification screen matching the
 /// Administrator Operations Console PDF (Page 1/8).
@@ -753,15 +1218,22 @@ class _AdminConsoleState extends State<AdminConsole> {
                                 ],
                               ),
                             ),
-                            if (widget.onOpenMenu != null)
-                              IconButton(
-                                tooltip: 'Account & workspace menu',
-                                icon: const Icon(Icons.menu_rounded, size: 18),
-                                onPressed: () {
-                                  if (inDrawer) Navigator.of(context).pop();
-                                  widget.onOpenMenu?.call();
-                                },
+                            IconButton(
+                              tooltip: dark ? 'Switch to light theme' : 'Switch to dark theme',
+                              icon: Icon(
+                                dark
+                                    ? Icons.light_mode_outlined
+                                    : Icons.dark_mode_outlined,
+                                size: 18,
                               ),
+                              onPressed: () =>
+                                  c.selectTheme(dark ? 'light' : 'dark'),
+                            ),
+                            IconButton(
+                              tooltip: 'Sign out',
+                              icon: const Icon(Icons.logout_rounded, size: 18),
+                              onPressed: () => c.logout(),
+                            ),
                           ],
                         ),
                       ],
@@ -816,8 +1288,22 @@ class _AdminConsoleState extends State<AdminConsole> {
                             ),
                           ),
                         ),
-                        if (widget.onOpenMenu != null)
-                          PncPillMenuButton(onPressed: widget.onOpenMenu!),
+                        IconButton(
+                          tooltip: dark ? 'Light theme' : 'Dark theme',
+                          icon: Icon(
+                            dark
+                                ? Icons.light_mode_outlined
+                                : Icons.dark_mode_outlined,
+                            size: 20,
+                          ),
+                          onPressed: () =>
+                              c.selectTheme(dark ? 'light' : 'dark'),
+                        ),
+                        IconButton(
+                          tooltip: 'Sign out',
+                          icon: const Icon(Icons.logout_rounded, size: 20),
+                          onPressed: () => c.logout(),
+                        ),
                       ],
                     ),
                   ),

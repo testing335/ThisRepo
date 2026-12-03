@@ -7,6 +7,7 @@ import 'core/l10n.dart';
 import 'core/session.dart';
 import 'core/theme.dart';
 import 'data/api.dart';
+import 'features/admin.dart';
 import 'features/auth.dart';
 import 'features/shell.dart';
 import 'features/push.dart';
@@ -107,7 +108,9 @@ class ParkNCharge extends StatelessWidget {
     child: AnimatedBuilder(
       animation: controller,
       builder: (context, _) => MaterialApp(
-        title: "Park N' Charge",
+        title: kIsWeb
+            ? "Park N' Charge — Admin Console"
+            : "Park N' Charge",
         debugShowCheckedModeBanner: false,
         navigatorKey: controller.navigatorKey,
         scaffoldMessengerKey: controller.messengerKey,
@@ -122,7 +125,9 @@ class ParkNCharge extends StatelessWidget {
         darkTheme: appTheme(Brightness.dark),
         themeMode: controller.themeMode,
         routes: {'/recover': (_) => const RecoveryPage()},
-        home: controller.signedIn ? const Shell() : const AuthPage(),
+        home: kIsWeb
+            ? const AdminWebEntry()
+            : (controller.signedIn ? const Shell() : const AuthPage()),
       ),
     ),
   );
