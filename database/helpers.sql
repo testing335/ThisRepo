@@ -185,7 +185,7 @@ create function private.booking_json(b private.bookings, viewer uuid) returns js
  'provider_name',(select display_name from private.profiles where id=b.provider_id),
  'chat_open',private.booking_chat_active(b.status),
  'dispute_open',exists(select 1 from private.cases cs where cs.entity_type='completion' and cs.entity_id=b.id and cs.status in ('open','investigating')),
- 'obligation', (select (case when viewer=b.provider_id then to_jsonb(o) else to_jsonb(o)-'fee_basis_points' end)||jsonb_build_object('confirmation_status',private.direct_payment_status(o.consumer_confirmed,o.provider_confirmed)) from private.obligations o where o.booking_id=b.id),
+ 'obligation', (select (case when viewer=b.provider_id then to_jsonb(o) else to_jsonb(o)-'fee_basis_points' end)||jsonb_build_object('confirmation_status',case when o.purpose='service' and o.payment_mode='direct' then private.direct_payment_status(o.consumer_confirmed,o.provider_confirmed) else null end) from private.obligations o where o.booking_id=b.id),
  'review',(select to_jsonb(r) from private.reviews r where r.booking_id=b.id),
  'events',coalesce((select jsonb_agg(to_jsonb(e) order by e.created_at) from private.booking_events e where e.booking_id=b.id),'[]'::jsonb))
 $$;

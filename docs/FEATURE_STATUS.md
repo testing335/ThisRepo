@@ -1,54 +1,36 @@
 # Feature status and remaining work
 
-Audit: **29 October 2026**. Baseline: **1.0.0+5**, [CI 34](https://github.com/Musa-Ali-7/Park-N-Charge/actions/runs/40280930290). This audit reads implementation, supplied staging configuration, dated deployment evidence and executed tests. It does not invent live partner/device/visual acceptance results.
+Updated: **3 December 2026**. Source version: **1.0.0+6** (last full 5-job CI baseline: **1.0.0+5**, [CI 34](https://github.com/Musa-Ali-7/Park-N-Charge/actions/runs/40280930290)). This status reflects the current repository implementation, local automated tests, and dated staging evidence without inventing live partner, hosted database, or physical-device acceptance results.
+
+## Current product baseline (`1.0.0+6`)
+
+- **Consumer & Provider UI flows**: MapLibre vector maps with pooled capacity reporting, 11-screen consumer discovery/route/quote/booking flow, and 10-screen provider operations/listings/earnings flow.
+- **Direct post-service payments**: Service bookings settle directly between consumer and provider after service completion with independent 7-state participant confirmations (`confirm_direct_payment`) and read-only preservation of historical gateway records (`payment_mode = 'gateway'`).
+- **Audit remediation & recheck**: Addressed findings across database schema/RPCs/forward migration (`supabase/migrations/20261202000000_audit_remediation_and_direct_pay.sql`), Edge Functions (`files`, `notifications`, `payments`, `settlements`, `routes`, `account`, `_shared`), Flutter screens, and automated tests.
 
 ## Missing or partly implemented
 
 | Feature | Current limitation | Remaining work |
 |---|---|---|
-| Complete Figma UI | Consumer discovery/quote/booking styling is implemented. Saved/Messages retain existing content; full Profile, provider/admin and remaining payment/booking-state alignment is outside that milestone. | Finish remaining screen/state layouts and compare actual renders with approved designs. No all-117-screen claim. |
-| General retention/deletion | Eligible old messages and superseded files have cleanup and related-evidence holds. General booking/financial/audit/provider-identity/closed-account expiry/anonymization is incomplete. | Approved retention periods, legal holds, object/derivative handling and backup-expiry acceptance. FR-08/NFR-11 remain partial. |
-| Automatic provider payouts | Settlements verifies an existing external transfer against recipient, amount, currency, reference and approved inquiry contract. It does not send money. | Payout initiation has no implementation. Settlement verification must not be presented as automatic cash-out. Any addition depends on the actual agreed merchant arrangement. |
-| Production monitoring/recovery | Protected audit and limited redacted logging exist. Complete alerts, availability evidence and tested backup restoration are not established. | Monitored worker/unknown-payment failures, backups/retention, isolated RPO/RTO restoration and financial reconciliation. |
+| Complete visual acceptance | Consumer, provider, profile, settings, and admin screens are implemented and widget-tested, but full visual acceptance against physical-device screenshots is not signed off. | Run physical-device visual, TalkBack, and 200%-text verification across consumer, provider, and admin roles. |
+| Production retention & backup expiry | Housekeeping enforces chat, quote, outbox, event, closed-account anonymisation, and superseded file retention with atomic purge locking and case/appeal legal holds, plus verifiable SHA-256 export metadata for access requests. | Complete live database migration/pgTAP verification, backup-expiry policy alignment, and RPO/RTO restore drills. |
+| Automatic provider payouts | Direct post-service payments between consumer and provider are the active service model; historical settlement verification remains read-only and never initiates automatic cash-out. | None required under the direct-payment model; any future gateway payout feature requires approved merchant contracts. |
+| Production monitoring & recovery | Protected audit logging with correlation ID propagation across Edge Functions and RPCs is implemented; full alerting and tested backup recovery are not yet established. | Configure monitored worker/error alerts, scheduled cron execution, and verified isolated database restore drills. |
 
-## Implemented but blocked by setup or unverified external services
+## Implemented in source; blocked by external configuration or live acceptance
 
-| Feature | Current evidence/behavior | Needed before claiming it works end to end |
+| Feature | Current evidence/behavior | Needed before production sign-off |
 |---|---|---|
-| JazzCash/Easypaisa checkout | Adapters and UI exist. Readiness requires approved contracts/credentials; unavailable gateways are not offered as working payment methods. No real merchant success/refund is established. | Approved initiation/inquiry/refund contracts, credentials, sandbox certification, callbacks and reconciliation. Complete paid-booking, paid-fine-clearance and real paid-receipt flows remain unaccepted. |
-| Provider settlement confirmation | Verifier refuses missing/unapproved inquiry contracts and mismatched bank evidence. | Actual approved contract/credentials, provider destination approval and real transfer verification. |
-| Firebase push | Staging JSON has blank Firebase values; initialization returns without enabling Firebase. **The supplied APK cannot deliver Firebase push.** The durable inbox is separate. | Real Android Firebase configuration, server service account and device opt-in/token/delivery acceptance. |
-| Automatic reminders/background jobs | Worker code exists; deploying a function does not schedule it. Recurring delivery has not been verified. | Authenticated scheduler, private cron credential, execution/retry evidence and monitored failures. |
-| Production malware scanning | Sandbox allows size/type/magic-byte checks; live uploads fail closed if a scanner is absent. These checks do not establish malware safety. | Trusted HTTPS scanner/token and actual malicious/clean-file tests before production onboarding/evidence acceptance. |
-| Hosted email/admin setup | Registration/recovery, TOTP and role gates exist. Actual SMTP, verification/deep-link recovery and a real owner-selected administrator have not passed acceptance. Last security advisor reported leaked-password protection disabled. | Verify hosted Auth/email/redirect/password/rate settings, provision the real verified administrator and exercise MFA. No demo admin or first-registrant promotion. |
-| Production maps/directions | Map pins, location selection and OSRM routes are implemented; no Google client key is needed. Public router defaults support light FYP staging use. | Approved production tile/routing arrangements, quotas/privacy review and physical-device live-route checks. Maps are not absent. |
-| Production installation | A real staging debug APK exists with a CI debug signer. | Stable private signing, release configuration, upgrade/recovery and store/release acceptance. |
+| Hosted database migration & pgTAP suite | Forward migration (`20261202000000_audit_remediation_and_direct_pay.sql`) and 5 pgTAP suites (`database/tests/*.sql`) are committed, including upgrade backfills and direct-payment tests. | Execute `supabase db reset` / `supabase test db` in CI and apply the forward migration to staging with upgrade-path verification. |
+| Firebase push & scheduled worker | Worker persists per-device token delivery immediately after each FCM send and isolates push outages from closure/purge jobs; staging config leaves Firebase blank. | Configure real Android Firebase keys, FCM service account, and an authenticated recurring scheduler with live delivery proof. |
+| Production malware scanning | Sandbox checks magic bytes/MIME/size; live uploads fail closed when `PNC_FILE_SCANNER_URL` is absent; abort/record serialization prevents orphaned deletes. | Configure a trusted HTTPS scanner/token and verify clean and malicious sample handling. |
+| Hosted Auth, email & admin setup | Independent `terms_version` and `privacy_version` checks (`2026-12-02`), TOTP MFA, and server-side role gates are implemented. | Enable Supabase leaked-password protection, verify SMTP/deep-link recovery, and test real owner-controlled admin MFA. |
+| Production maps & routing | MapLibre maps, corridor search, and OSRM/Nominatim/Photon adapters work with explicit fallback notices and error states. | Review production tile/routing quotas and privacy terms and verify live GPS/routing on physical Android devices. |
+| Release signing & distribution | Cloud Android debug APK builds succeed via GitHub Actions. | Configure private release signing, upgrade testing, and store/release checklists. |
 
-On 29 October the existing `park-n-charge-staging` project was rechecked and reports **ACTIVE_HEALTHY**. This does not certify integrations. No live payment, account creation, privileged-role grant or hosted-configuration change was performed for this audit.
+## Executed local evidence and remaining validation
 
-## Source present; full acceptance still pending
+- **Passed locally on `1.0.0+6`**: `flutter analyze --fatal-infos` (0 issues), **84 Flutter tests** (including audit regression tests), **24 Node tests** (`npm test`), **5 Python configuration tests**, Windows & POSIX source/syntax checks (`npm run check`), requirement coverage consistency (`node scripts/requirement-report.mjs --check`), and manifest integrity (`python scripts/verify-repository.py`).
+- **Still pending**: live CI/hosted execution of the 5 pgTAP database suites and local Edge integration test, physical-device live maps/GPS/notifications/upgrade acceptance, full authenticated end-to-end journeys, browser matrix, load/p95 targets, and backup restore proof. **Zero of the 84 requirements has formal production acceptance sign-off.**
 
-Do not label these absent or broken merely because a complete acceptance run is missing:
-
-- Registration/login/logout/recovery, vehicles, profile/preferences, role switching and account/data requests.
-- Provider applications/evidence/review, resources, three listing types, schedules/blackouts and revision/approval/publication/pause/archive.
-- Search/filter/sort/pagination, favourites, map pins, optional GPS, manual location and authorized directions.
-- Quote/consent/expiry guards, provider decisions, conflict prevention, cancellation restrictions/appeals, completion/disputes and versioned fees/policies.
-- Chat/contact moderation, ratings/reviews, reports, admin queues, audit/history and controlled exports.
-
-Real consumer/provider/admin journeys, ownership-negative cases across all endpoints, disconnect/retry/relaunch behavior and supported browser tasks still need acceptance. Unverified behavior is not a demonstrated defect; a passing narrow regression is not full feature acceptance.
-
-## Executed evidence and remaining validation
-
-CI 34 passed all five jobs: strict Flutter analysis, **64 Flutter tests**, Android debug/admin web builds, rules/database and signed-out native account/startup smoke on **API 29/36**. Narrow checks include real isolated 30-way booking contention, local Auth/Edge access, consent/quote/expiry/exact-hour behavior, map pins, denied-GPS/manual selection, bounded authorized routing and light/dark 200% text. There are **22 Node tests** and **five Python configuration tests**; source and generated-report consistency checks also pass.
-
-Still unverified: all-screen visual acceptance, real payment/refund/push/scanner integrations, physical-device live maps, full authenticated journeys, upgrades, browser matrix, load/p95/availability targets, backup restore, TalkBack/usability and at least 80% coverage of the complete booking/fee/strike/reconciliation domain. **Zero of the 84 requirements has complete acceptance sign-off.**
-
-## Completion order
-
-1. Finish remaining UI/state layouts and execute complete consumer/provider/admin journeys using real owner-controlled test accounts.
-2. Verify Auth/admin setup; activate scanner, scheduler and push with actual approved configuration.
-3. Certify merchant contracts and verify charge/refund/fine-clearance/settlement behavior.
-4. Complete retention/operations, physical-device/browser/accessibility/load/restore evidence, approved production routing and stable signing.
-
-See [requirements-register.json](requirements-register.json), [REQUIREMENT_COVERAGE.md](REQUIREMENT_COVERAGE.md), [CODE_STANDARDS.md](CODE_STANDARDS.md) and [RELEASE_GATES.md](RELEASE_GATES.md). The existing Auth finding's remediation is documented in [Supabase password security](https://supabase.com/docs/guides/auth/password-security#password-strength-and-leaked-password-protection).
+See [requirements-register.json](requirements-register.json), [REQUIREMENT_COVERAGE.md](REQUIREMENT_COVERAGE.md), [CODE_STANDARDS.md](CODE_STANDARDS.md) and [RELEASE_GATES.md](RELEASE_GATES.md).

@@ -4,7 +4,7 @@ Updated 2026-10-29. All 60 functional and 24 non-functional requirements are map
 
 Latest fully verified build: **1.0.0+5**, [CI 40280930290](https://github.com/Musa-Ali-7/Park-N-Charge/actions/runs/40280930290): strict analysis, 64 Flutter tests, rules/database checks, Android debug/admin web compilation and signed-out native smoke on API 29/36 passed.
 
-Current source: **1.0.0+6** — MapLibre vector maps, 11-screen consumer & 10-screen provider flows, direct-payment dual confirmations, and full 57-finding audit remediation; Flutter verification: local strict analysis and full widget/regression test suite; CI APK build pending push. See [code standards](CODE_STANDARDS.md), [maps](MAPS.md), [build evidence](verification/current.json) and [release gates](RELEASE_GATES.md).
+Current source: **1.0.0+6** — MapLibre vector maps, 11-screen consumer & 10-screen provider flows, direct-payment dual confirmations, and audit remediation + recheck fixes; Flutter verification: local strict analysis and full widget/regression test suite (84 Flutter tests); hosted DB/pgTAP and full end-to-end live acceptance pending. See [code standards](CODE_STANDARDS.md), [maps](MAPS.md), [build evidence](verification/current.json) and [release gates](RELEASE_GATES.md).
 
 External merchant, push/scanner configuration, complete authenticated journeys, all-screen visual review, production signing, load/usability and backup/restore evidence remain acceptance work.
 

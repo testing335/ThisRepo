@@ -289,39 +289,55 @@ class PaymentsPage extends StatelessWidget {
           'After a booking is completed, pay the provider directly and both of you confirm payment independently here.',
       emptyIcon: Icons.receipt_long_outlined,
       tile: (context, p) {
-        final status = directPaymentStatusOf(p);
-        final confirmed = status == 'confirmed_by_both';
-        final disagreed = status == 'disagreement' || status == 'both_report_unpaid';
+        final isFine = p['purpose'] == 'fine';
+        final isGateway = !isFine && p['payment_mode'] == 'gateway';
+        final status = isFine || isGateway ? '${p['status']}' : directPaymentStatusOf(p);
+        final settled = isFine || isGateway
+            ? status == 'paid' || status == 'waived'
+            : status == 'confirmed_by_both';
+        final flagged = isFine || isGateway
+            ? status == 'reversed'
+            : (status == 'disagreement' || status == 'both_report_unpaid');
+        final titleText = isFine
+            ? 'Cancellation fine · ${pkrExact(p['amount_minor'])}'
+            : '${p['listing_title'] ?? label(p['purpose'])} · ${pkrExact(p['amount_minor'])}';
+        final subtitlePrefix = isFine
+            ? 'Cancellation fine · ${stateText(status)}'
+            : isGateway
+                ? 'Historical gateway payment · ${stateText(status)}'
+                : directPaymentStatusLabel(status);
         return Card(
           child: ListTile(
             leading: CircleAvatar(
-              backgroundColor: confirmed
+              backgroundColor: settled
                   ? PncPalette.emeraldSoftLight
-                  : disagreed
+                  : flagged
                       ? PncPalette.redSoft
                       : PncPalette.amberSoft,
               child: Icon(
-                confirmed
-                    ? Icons.check_circle_rounded
-                    : disagreed
-                        ? Icons.warning_amber_rounded
-                        : Icons.receipt_long_rounded,
-                color: confirmed
+                isFine
+                    ? Icons.gavel_rounded
+                    : settled
+                        ? Icons.check_circle_rounded
+                        : flagged
+                            ? Icons.warning_amber_rounded
+                            : Icons.receipt_long_rounded,
+                color: settled
                     ? PncPalette.emeraldDeep
-                    : disagreed
+                    : flagged
                         ? PncPalette.redInk
                         : PncPalette.amberInk,
                 size: 20,
               ),
             ),
             title: Text(
-              '${p['listing_title'] ?? label(p['purpose'])} · ${pkrExact(p['amount_minor'])}',
+              titleText,
               style: Theme.of(context).textTheme.titleSmall?.copyWith(
                 fontWeight: FontWeight.w800,
               ),
             ),
             subtitle: Text(
-              '${directPaymentStatusLabel(status)} · ${dateTimeText(p['created_at'])}',
+              '$subtitlePrefix · ${dateTimeText(p['created_at'])}',
             ),
             trailing: const Icon(Icons.chevron_right_rounded, size: 18),
             onTap: () =>
@@ -369,8 +385,13 @@ class _PaymentPageState extends State<PaymentPage> {
             final providerLabel = shortDisplayName(
               '${booking['provider_name'] ?? p['provider_name'] ?? 'Provider'}',
             );
-            final status = directPaymentStatusOf(p);
-            final confirmedBoth = status == 'confirmed_by_both';
+            final isFine = p['purpose'] == 'fine';
+            final isGateway = !isFine && p['payment_mode'] == 'gateway';
+            final isDirectService = !isFine && !isGateway;
+            final status = isDirectService
+                ? directPaymentStatusOf(p)
+                : '${p['status'] ?? 'due'}';
+            final confirmedBoth = isDirectService && status == 'confirmed_by_both';
             final isConsumer =
                 '${p['consumer_id']}' == c.userId ||
                 '${booking['consumer_id']}' == c.userId;
@@ -378,6 +399,16 @@ class _PaymentPageState extends State<PaymentPage> {
                 '${p['provider_id']}' == c.userId ||
                 '${booking['provider_id']}' == c.userId;
             final bookingId = '${p['booking_id'] ?? booking['id'] ?? ''}';
+            final headerBadgeLabel = isDirectService
+                ? (confirmedBoth ? 'Confirmed ✓' : 'Completed ✓')
+                : stateText(status);
+            final headerBadgeTone = isDirectService
+                ? (confirmedBoth ? PncTone.green : PncTone.amber)
+                : (status == 'paid' || status == 'waived'
+                    ? PncTone.green
+                    : status == 'reversed'
+                        ? PncTone.red
+                        : PncTone.amber);
 
             return Column(
               children: [
@@ -393,7 +424,11 @@ class _PaymentPageState extends State<PaymentPage> {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              'Final fee & payment',
+                              isFine
+                                  ? 'Cancellation fine'
+                                  : isGateway
+                                      ? 'Historical payment record'
+                                      : 'Final fee & payment',
                               style: t.textTheme.titleLarge?.copyWith(
                                 fontWeight: FontWeight.w800,
                               ),
@@ -408,8 +443,8 @@ class _PaymentPageState extends State<PaymentPage> {
                         ),
                       ),
                       PncBadgePill(
-                        confirmedBoth ? 'Confirmed ✓' : 'Completed ✓',
-                        tone: confirmedBoth ? PncTone.green : PncTone.amber,
+                        headerBadgeLabel,
+                        tone: headerBadgeTone,
                       ),
                     ],
                   ),
@@ -433,24 +468,34 @@ class _PaymentPageState extends State<PaymentPage> {
                               children: [
                                 Expanded(
                                   child: Text(
-                                    '${listing['title'] ?? p['listing_title'] ?? label(p['purpose'])}',
+                                    isFine
+                                        ? 'Cancellation restriction fine'
+                                        : '${listing['title'] ?? p['listing_title'] ?? label(p['purpose'])}',
                                     style: t.textTheme.titleMedium?.copyWith(
                                       color: Colors.white,
                                       fontWeight: FontWeight.w800,
                                     ),
                                   ),
                                 ),
-                                const PncBadgePill(
-                                  'Direct payment',
-                                  tone: PncTone.green,
+                                PncBadgePill(
+                                  isFine
+                                      ? 'Fine'
+                                      : isGateway
+                                          ? 'Gateway record'
+                                          : 'Direct payment',
+                                  tone: isFine ? PncTone.amber : PncTone.green,
                                 ),
                               ],
                             ),
                             const SizedBox(height: 4),
                             Text(
-                              booking.isNotEmpty
-                                  ? '${label(listing['service_type'])} · $providerLabel'
-                                  : 'Park N\' Charge · Direct participant payment',
+                              isFine
+                                  ? 'Park N\' Charge · Cancellation restriction record'
+                                  : isGateway
+                                      ? 'Park N\' Charge · Historical gateway payment (read-only)'
+                                      : booking.isNotEmpty
+                                          ? '${label(listing['service_type'])} · $providerLabel'
+                                          : 'Park N\' Charge · Direct participant payment',
                               style: t.textTheme.bodySmall?.copyWith(
                                 color: PncPalette.darkMuted,
                               ),
@@ -486,7 +531,7 @@ class _PaymentPageState extends State<PaymentPage> {
                         ),
                       ),
                       const SizedBox(height: 14),
-                      // Accepted booking price card (single accepted rate #21)
+                      // Accepted booking price or fine card
                       Card(
                         child: Padding(
                           padding: const EdgeInsets.all(16),
@@ -494,7 +539,9 @@ class _PaymentPageState extends State<PaymentPage> {
                             crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
                               Text(
-                                'AGREED SERVICE AMOUNT (PKR)',
+                                isFine
+                                    ? 'CANCELLATION FINE AMOUNT (PKR)'
+                                    : 'AGREED SERVICE AMOUNT (PKR)',
                                 style: t.textTheme.labelSmall?.copyWith(
                                   letterSpacing: 0.8,
                                   fontWeight: FontWeight.w700,
@@ -502,7 +549,9 @@ class _PaymentPageState extends State<PaymentPage> {
                               ),
                               const SizedBox(height: 12),
                               _FeeRow(
-                                '${label(listing['service_type'] ?? p['purpose'])} booking',
+                                isFine
+                                    ? 'Restriction fine (${stateText(status)})'
+                                    : '${label(listing['service_type'] ?? p['purpose'])} booking',
                                 pkrExact(amountMinor),
                               ),
                               const SizedBox(height: 12),
@@ -516,14 +565,16 @@ class _PaymentPageState extends State<PaymentPage> {
                                           CrossAxisAlignment.start,
                                       children: [
                                         Text(
-                                          'Total agreed',
+                                          isFine ? 'Fine amount' : 'Total agreed',
                                           style: t.textTheme.titleMedium
                                               ?.copyWith(
                                             fontWeight: FontWeight.w800,
                                           ),
                                         ),
                                         Text(
-                                          'Locked from accepted booking quote',
+                                          isFine
+                                              ? 'Review or appeal from Cancellation meter'
+                                              : 'Locked from accepted booking quote',
                                           style: t.textTheme.labelSmall,
                                         ),
                                       ],
@@ -545,14 +596,23 @@ class _PaymentPageState extends State<PaymentPage> {
                         ),
                       ),
                       const SizedBox(height: 14),
-                      if (bookingId.isNotEmpty)
+                      if (isDirectService && bookingId.isNotEmpty)
                         DirectPaymentConfirmationCard(
                           bookingId: bookingId,
                           obligation: p,
                           isConsumer: isConsumer,
                           isProvider: isProvider,
+                        )
+                      else if (isFine)
+                        Info(
+                          'Cancellation fine status: ${stateText(status)}. Open Profile → Cancellation meter to review your active restriction or submit an administrator appeal.',
+                          warning: status == 'due',
+                        )
+                      else if (isGateway)
+                        Info(
+                          'Historical gateway payment (${stateText(status)}). Historical gateway records are preserved as read-only and are not modified by direct-payment confirmations.',
                         ),
-                      if (bookingId.isNotEmpty && isConsumer) ...[
+                      if (isDirectService && bookingId.isNotEmpty && isConsumer) ...[
                         const SizedBox(height: 12),
                         Card(
                           child: InkWell(

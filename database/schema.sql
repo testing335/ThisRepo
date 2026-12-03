@@ -229,13 +229,14 @@ create table private.files (
  category text not null check(category in ('identity','resource','permission','supporting','photo')),
  path text not null unique, mime_type text not null check(mime_type in ('image/jpeg','image/png','application/pdf')),
  size_bytes integer not null check(size_bytes between 1 and 10485760), sha256 text not null check(length(sha256)=64),
- scan_status text not null check(scan_status in ('clean','rejected')), superseded_at timestamptz, purge_claimed_at timestamptz, removed_at timestamptz,
+ scan_status text not null check(scan_status in ('clean','rejected')), superseded_at timestamptz, purge_claimed_at timestamptz, removed_at timestamptz, storage_removed_at timestamptz,
  created_at timestamptz not null default now()
 );
+create table private.aborted_uploads (file_id uuid primary key, aborted_at timestamptz not null default now());
 create table private.favourites (user_id uuid not null references private.profiles(id), listing_id uuid not null references private.listings(id), created_at timestamptz not null default now(), primary key(user_id,listing_id));
 create table private.data_requests (
  id uuid primary key default gen_random_uuid(), user_id uuid not null references private.profiles(id), kind text not null check(kind in ('access','closure')),
- status text not null default 'pending' check(status in ('pending','completed','held')), reason text, created_at timestamptz not null default now(), completed_at timestamptz
+ status text not null default 'pending' check(status in ('pending','completed','held')), reason text, disposition jsonb, created_at timestamptz not null default now(), completed_at timestamptz
 );
 create table private.device_tokens (token text primary key check(length(token) between 10 and 4096), user_id uuid not null references private.profiles(id),
  platform text not null default 'android' check(platform='android'), updated_at timestamptz not null default now());

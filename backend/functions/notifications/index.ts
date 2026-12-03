@@ -26,8 +26,18 @@ serve(async (req, correlation)=>{
         for(const token of job.tokens){try{
           const response=await remote(`https://fcm.googleapis.com/v1/projects/${encodeURIComponent(credentials.project)}/messages:send`,{method:'POST',headers:{Authorization:`Bearer ${credentials.token}`,'Content-Type':'application/json'},body:JSON.stringify({message:{token,notification:{title:job.event.title,body:job.event.body},data:{event_id:job.event.id,entity_type:job.event.entity_type??'',entity_id:job.event.entity_id??''},android:{priority:'high',ttl:'3600s',collapse_key:job.event.id,notification:{tag:job.event.id,channel_id:'pnc_updates'}}}})});
           const payload=await response.json();
-          if(response.ok){deliveredTokens.push(token);}
-          else{const code=payload.error?.details?.find(x=>x.errorCode)?.errorCode??String(response.status);if(code==='UNREGISTERED'){await system('invalid_token',{token},correlation);deliveredTokens.push(token);}else{allDelivered=false;errorCode=code;}}
+          if(response.ok){
+            deliveredTokens.push(token);
+            try{await system('record_push_token_delivered',{id:job.id,token},correlation);}catch(_){}
+          }
+          else{
+            const code=payload.error?.details?.find(x=>x.errorCode)?.errorCode??String(response.status);
+            if(code==='UNREGISTERED'){
+              await system('invalid_token',{token},correlation);
+              deliveredTokens.push(token);
+              try{await system('record_push_token_delivered',{id:job.id,token},correlation);}catch(_){}
+            }else{allDelivered=false;errorCode=code;}
+          }
         }catch(_){allDelivered=false;errorCode='DELIVERY_INTERRUPTED';}}
         await system('finish_push',{id:job.id,status:allDelivered?'delivered':'retry',delivered:allDelivered,delivered_tokens:deliveredTokens,error_code:errorCode},correlation);
         if(allDelivered)sent++;else failed++;

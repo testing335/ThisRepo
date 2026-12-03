@@ -28,7 +28,7 @@ assert.ok(ready,'The actual local payments Edge must reject anonymous requests w
 const email=`edge-${randomUUID()}@pnc-test.invalid`,password=randomBytes(24).toString('hex');
 const created=await fetch(new URL('/auth/v1/admin/users',url),{method:'POST',signal:AbortSignal.timeout(20000),
   headers:{apikey:config.SERVICE_ROLE_KEY,Authorization:`Bearer ${config.SERVICE_ROLE_KEY}`,'Content-Type':'application/json'},
-  body:JSON.stringify({email,password,email_confirm:true,user_metadata:{display_name:'Local Edge fixture',terms_accepted:true,terms_version:'2026-10-06'}})});
+  body:JSON.stringify({email,password,email_confirm:true,user_metadata:{display_name:'Local Edge fixture',terms_accepted:true,terms_version:'2026-12-02',privacy_version:'2026-12-02'}})});
 assert.equal(created.status,200,'The isolated test account must be created.');
 const auth=await request('/auth/v1/token?grant_type=password',{email,password});
 assert.equal(auth.status,200,'A real local Auth session must be issued.');

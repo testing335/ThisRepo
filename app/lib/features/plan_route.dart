@@ -46,6 +46,9 @@ class _PlanRoutePageState extends State<PlanRoutePage> {
   int _routeDurationMin = 0;
   bool _usingFallbackRoute = true;
   String? _routeError;
+  String? _hubError;
+  int _hubSearchSeq = 0;
+  int _routeSeq = 0;
 
   @override
   void didChangeDependencies() {
@@ -106,12 +109,21 @@ class _PlanRoutePageState extends State<PlanRoutePage> {
   Future<void> _loadCorridorHubs() async {
     final c = AppScope.of(context);
     final flow = c.bookingFlow;
+    final seq = ++_hubSearchSeq;
     final midLat = (_origin.point.latitude + _destination.point.latitude) / 2;
     final midLng = (_origin.point.longitude + _destination.point.longitude) / 2;
     final spanKm = _haversineKm(_origin.point, _destination.point);
     final searchRadius = math.max(12.0, spanKm * 0.85 + 6.0).clamp(10.0, 50.0);
+    final now = DateTime.now().toUtc();
+    final start = (flow.slotStart != null && flow.slotStart!.isAfter(now))
+        ? flow.slotStart!.toUtc()
+        : DateTime.utc(now.year, now.month, now.day, now.hour + 1);
+    final end = start.add(Duration(minutes: flow.durationMinutes));
 
-    setState(() => _loadingHubs = true);
+    setState(() {
+      _loadingHubs = true;
+      _hubError = null;
+    });
     try {
       final raw = await c.api.read('search', {
         'service_type': flow.serviceType ?? 'all',
@@ -119,32 +131,44 @@ class _PlanRoutePageState extends State<PlanRoutePage> {
         'longitude': midLng,
         'radius_km': searchRadius,
         'sort': 'distance',
+        'starts_at': start.toUtc().toIso8601String(),
+        'ends_at': end.toUtc().toIso8601String(),
         if (flow.selectedVehicleId != null) 'vehicle_id': flow.selectedVehicleId,
+        if (flow.maxHourlyMinor != null) 'max_hourly_minor': flow.maxHourlyMinor,
         'limit': 20,
         'offset': 0,
       });
-      if (!mounted) return;
+      if (!mounted || seq != _hubSearchSeq) return;
       final rows = records(raw)
         ..sort(
           (a, b) => _detourMinutesFor(a).compareTo(_detourMinutesFor(b)),
         );
       setState(() {
         _corridorHubs = rows;
-        if (rows.isNotEmpty &&
-            (_selectedHubId == null ||
-                !rows.any((r) => '${r['id']}' == _selectedHubId))) {
+        _hubError = null;
+        if (rows.isEmpty) {
+          _selectedHubId = null;
+        } else if (_selectedHubId == null ||
+            !rows.any((r) => '${r['id']}' == _selectedHubId)) {
           _selectedHubId = '${rows.first['id']}';
         }
       });
       await _recalculateBlueRoute();
-    } catch (_) {
-      if (mounted) await _recalculateBlueRoute();
+    } catch (error) {
+      if (!mounted || seq != _hubSearchSeq) return;
+      setState(() {
+        _corridorHubs = [];
+        _selectedHubId = null;
+        _hubError = friendlyError(error);
+      });
+      await _recalculateBlueRoute();
     } finally {
-      if (mounted) setState(() => _loadingHubs = false);
+      if (mounted && seq == _hubSearchSeq) setState(() => _loadingHubs = false);
     }
   }
 
   Future<void> _recalculateBlueRoute() async {
+    final seq = ++_routeSeq;
     final stop = _selectedHub == null ? null : GeoPoint.tryFromJson(_selectedHub!);
     final waypoints = <GeoPoint>[
       _origin.point,
@@ -171,7 +195,8 @@ class _PlanRoutePageState extends State<PlanRoutePage> {
     try {
       if (widget.routeLoader != null) {
         final loaded = await widget.routeLoader!(waypoints);
-        if (mounted && loaded.length > 1) {
+        if (!mounted || seq != _routeSeq) return;
+        if (loaded.length > 1) {
           setState(() {
             _routePoints = loaded;
             _usingFallbackRoute = false;
@@ -187,7 +212,7 @@ class _PlanRoutePageState extends State<PlanRoutePage> {
       final resp = await http
           .get(uri, headers: {'User-Agent': MapSettings.userAgent})
           .timeout(const Duration(seconds: 6));
-      if (!mounted) return;
+      if (!mounted || seq != _routeSeq) return;
       if (resp.statusCode != 200) {
         setState(
           () => _routeError =
@@ -218,7 +243,7 @@ class _PlanRoutePageState extends State<PlanRoutePage> {
       }
       final distMeters = number(route['distance']);
       final durSecs = number(route['duration']);
-      if (pts.length > 1 && mounted) {
+      if (pts.length > 1 && mounted && seq == _routeSeq) {
         setState(() {
           _routePoints = pts;
           _usingFallbackRoute = false;
@@ -228,14 +253,14 @@ class _PlanRoutePageState extends State<PlanRoutePage> {
         });
       }
     } catch (_) {
-      if (mounted) {
+      if (mounted && seq == _routeSeq) {
         setState(
           () => _routeError =
               'Could not reach road routing service. Showing straight-line fallback estimate.',
         );
       }
     } finally {
-      if (mounted) setState(() => _loadingRoute = false);
+      if (mounted && seq == _routeSeq) setState(() => _loadingRoute = false);
     }
   }
 
@@ -769,6 +794,17 @@ class _PlanRoutePageState extends State<PlanRoutePage> {
                     const Padding(
                       padding: EdgeInsets.all(24),
                       child: Center(child: CircularProgressIndicator()),
+                    )
+                  else if (_hubError != null)
+                    EmptyState(
+                      title: 'Could not load corridor hubs',
+                      message: _hubError!,
+                      icon: Icons.cloud_off_rounded,
+                      action: OutlinedButton(
+                        key: const ValueKey('plan-route-retry-hubs'),
+                        onPressed: _loadCorridorHubs,
+                        child: const Text('Retry search'),
+                      ),
                     )
                   else if (_corridorHubs.isEmpty)
                     EmptyState(

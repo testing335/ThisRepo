@@ -220,7 +220,7 @@ begin
      insert into private.restrictions(user_id,reason,explanation,policy_id) values(u,'cancellation','Three consecutive qualifying consumer cancellations.',p.id)
      on conflict(user_id) where active and reason='cancellation' do nothing returning * into restriction;
      if restriction.id is not null then
-      if p.cancellation_fine_minor is not null then insert into private.obligations(consumer_id,restriction_id,purpose,amount_minor,fee_basis_points) values(u,restriction.id,'fine',p.cancellation_fine_minor,0); end if;
+      if p.cancellation_fine_minor is not null then insert into private.obligations(consumer_id,restriction_id,purpose,amount_minor,fee_basis_points,payment_mode) values(u,restriction.id,'fine',p.cancellation_fine_minor,0,'gateway'); end if;
       perform private.notify(u,'restriction','restriction',restriction.id,'New bookings restricted','Pay the configured fine or submit an appeal for administrator review.');
       perform private.audit_event(u,'restriction.created','restriction',restriction.id);
      end if;
@@ -282,10 +282,13 @@ begin
   insert into private.obligations(consumer_id,provider_id,booking_id,purpose,amount_minor,fee_basis_points,payment_mode)
   values(b.consumer_id,b.provider_id,b.id,'service',b.amount_minor,0,'direct') on conflict(booking_id) do nothing;
   select * into o from private.obligations where booking_id=b.id for update;
+  if o.payment_mode='gateway' then
+   raise exception 'HISTORICAL_GATEWAY_PAYMENT: Historical gateway-settled obligations are read-only and cannot be changed through direct payment confirmation.';
+  end if;
   if u=b.consumer_id then
-   update private.obligations set payment_mode='direct',consumer_confirmed=(data->>'confirmed')::boolean,consumer_confirmed_at=now(),consumer_confirmed_by=u,consumer_payment_note=coalesce(note,consumer_payment_note) where id=o.id returning * into o;
+   update private.obligations set consumer_confirmed=(data->>'confirmed')::boolean,consumer_confirmed_at=now(),consumer_confirmed_by=u,consumer_payment_note=coalesce(note,consumer_payment_note) where id=o.id returning * into o;
   else
-   update private.obligations set payment_mode='direct',provider_confirmed=(data->>'confirmed')::boolean,provider_confirmed_at=now(),provider_confirmed_by=u,provider_payment_note=coalesce(note,provider_payment_note) where id=o.id returning * into o;
+   update private.obligations set provider_confirmed=(data->>'confirmed')::boolean,provider_confirmed_at=now(),provider_confirmed_by=u,provider_payment_note=coalesce(note,provider_payment_note) where id=o.id returning * into o;
   end if;
   if o.consumer_confirmed is true and o.provider_confirmed is true then
    update private.obligations set status='paid',paid_at=coalesce(paid_at,now()) where id=o.id returning * into o;
@@ -451,7 +454,16 @@ begin
   if restriction.id is null then raise exception 'RESTRICTION_NOT_FOUND: Review cancellation restrictions through an appeal.'; end if;
   update private.restrictions set active=false,cleared_at=now(),cleared_by=u where id=restriction.id;
   if restriction.reason='provider_suspension' then
-   update private.provider_applications set status=coalesce(previous_status,'draft'),previous_status=null,feedback=note,reviewed_by=u,updated_at=now() where user_id=restriction.user_id and status='suspended';
+   update private.provider_applications pa
+   set status=coalesce(
+    pa.previous_status,
+    (select r.status from private.provider_application_revisions r where r.application_id=pa.id and r.status<>'suspended' order by r.revision desc limit 1),
+    case when exists(select 1 from private.audit au where au.entity_type='provider' and au.entity_id=pa.id and au.action='provider.approved')
+          and not exists(select 1 from private.audit au where au.entity_type='provider' and au.entity_id=pa.id and au.action in ('provider.rejected','provider.changes_requested')
+           and au.created_at > coalesce((select max(au2.created_at) from private.audit au2 where au2.entity_type='provider' and au2.entity_id=pa.id and au2.action='provider.approved'),'-infinity'::timestamptz))
+         then 'approved' else 'draft' end
+   ),previous_status=null,feedback=note,reviewed_by=u,updated_at=now()
+   where pa.user_id=restriction.user_id and pa.status='suspended';
   end if;
   perform private.audit_event(u,'restriction.reinstate','restriction',restriction.id,jsonb_build_object('reason',note)); result:=jsonb_build_object('id',restriction.id);
  when 'exempt_cancellation' then
@@ -479,6 +491,15 @@ begin
    if exists(select 1 from private.bookings where (consumer_id=u or provider_id=u) and status in ('checked_in','in_progress','completion_pending')) then
     raise exception 'ACTIVE_BOOKING_IN_PROGRESS: Complete or resolve active in-progress bookings before closing your account.';
    end if;
+   if exists(
+    select 1 from private.bookings bk
+    left join private.obligations o on o.booking_id=bk.id
+    where bk.status='completed' and (bk.consumer_id=u or bk.provider_id=u)
+     and coalesce(o.payment_mode,'direct')='direct'
+     and (o.id is null or (bk.consumer_id=u and o.consumer_confirmed is null) or (bk.provider_id=u and o.provider_confirmed is null))
+   ) then
+    raise exception 'PENDING_PAYMENT_CONFIRMATION: Submit your direct payment confirmation on completed bookings before closing your account.';
+   end if;
    for b in select * from private.bookings where (consumer_id=u or provider_id=u) and status in ('pending','confirmed') for update loop
     update private.bookings set status='cancelled',cancellation_actor=u,cancellation_reason='Account closure requested',strike_applied=false,updated_at=now() where id=b.id returning * into b;
     delete from private.reminders where booking_id=b.id;
@@ -491,7 +512,7 @@ begin
  when 'data_request_decision' then
   perform private.require_admin(); decision:=data->>'status'; note:=private.check_text(data->>'reason',5,2000,'Retention decision');
   if decision not in ('held','completed') then raise exception 'INVALID_DECISION: Choose held or completed.'; end if;
-  declare dr private.data_requests; held_now boolean:=false;
+  declare dr private.data_requests; held_now boolean:=false; disp jsonb:=null; export_doc jsonb:=null; export_digest text:=null;
   begin
    select * into dr from private.data_requests where id=target for update;
    if dr.id is null then raise exception 'REQUEST_NOT_FOUND: This data request is unavailable.'; end if;
@@ -502,12 +523,35 @@ begin
     end if;
     if not held_now then
      update private.profiles set display_name='Closed account',first_name=null,last_name=null,phone=null,cnic=null,gender=null,updated_at=now() where id=dr.user_id and account_state='closed';
+     update private.files set superseded_at=coalesce(superseded_at,now()) where owner_id=dr.user_id and removed_at is null and not private.retention_held('file',id);
     end if;
+    disp:=jsonb_build_object('anonymised',not held_now,'retention_held',held_now,'fulfilled_at',now());
+   elsif dr.kind='access' and decision='completed' then
+    export_doc:=jsonb_build_object(
+     'profile',(select to_jsonb(pr) from private.profiles pr where pr.id=dr.user_id),
+     'vehicles',coalesce((select jsonb_agg(to_jsonb(x)) from private.vehicles x where x.user_id=dr.user_id),'[]'::jsonb),
+     'bookings',coalesce((select jsonb_agg(private.booking_json(x,dr.user_id)) from private.bookings x where x.consumer_id=dr.user_id or x.provider_id=dr.user_id),'[]'::jsonb),
+     'obligations',coalesce((select jsonb_agg(to_jsonb(x)-'fee_basis_points') from private.obligations x where x.consumer_id=dr.user_id or x.provider_id=dr.user_id),'[]'::jsonb),
+     'payments',coalesce((select jsonb_agg(to_jsonb(x)-'evidence_digest'-'checkout') from private.payment_attempts x where x.consumer_id=dr.user_id),'[]'::jsonb),
+     'provider_application',(select to_jsonb(x) from private.provider_applications x where x.user_id=dr.user_id),
+     'reviews',coalesce((select jsonb_agg(to_jsonb(x)) from private.reviews x where x.consumer_id=dr.user_id),'[]'::jsonb),
+     'messages',coalesce((select jsonb_agg(to_jsonb(x)) from private.messages x join private.conversations c on c.id=x.conversation_id where x.sender_id=dr.user_id and private.conversation_accessible(c)),'[]'::jsonb));
+    export_digest:=encode(extensions.digest(convert_to(export_doc::text,'UTF8'),'sha256'),'hex');
+    disp:=jsonb_build_object(
+     'export_sha256',export_digest,
+     'fulfilled_at',now(),
+     'record_counts',jsonb_build_object(
+      'vehicles',jsonb_array_length(export_doc->'vehicles'),
+      'bookings',jsonb_array_length(export_doc->'bookings'),
+      'obligations',jsonb_array_length(export_doc->'obligations'),
+      'payments',jsonb_array_length(export_doc->'payments'),
+      'reviews',jsonb_array_length(export_doc->'reviews'),
+      'messages',jsonb_array_length(export_doc->'messages')));
    end if;
-   update private.data_requests set status=decision,reason=note,completed_at=case when decision='completed' then now() else null end where id=dr.id;
-   perform private.audit_event(u,'data_request.'||decision,'data_request',dr.id,jsonb_build_object('kind',dr.kind,'user_id',dr.user_id,'retention_held',held_now,'reason',note));
+   update private.data_requests set status=decision,reason=note,disposition=coalesce(disp,disposition),completed_at=case when decision='completed' then now() else null end where id=dr.id;
+   perform private.audit_event(u,'data_request.'||decision,'data_request',dr.id,jsonb_build_object('kind',dr.kind,'user_id',dr.user_id,'retention_held',held_now,'reason',note,'disposition',disp));
+   result:=jsonb_build_object('id',target,'status',decision,'disposition',disp);
   end;
-  result:=jsonb_build_object('id',target,'status',decision);
  when 'remove_file' then
   select * into f from private.files where id=target and owner_id=u and removed_at is null for update;
   if f.id is null or not private.owns_entity(u,f.entity_type,f.entity_id) then raise exception 'FILE_LOCKED: Submitted evidence cannot be removed.'; end if;

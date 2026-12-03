@@ -1,6 +1,6 @@
 import { actor, body, env, json, parseResponse, read, remote, serve } from '../_shared/http.ts';
 import { requireValue, uuid } from '../_shared/domain.js';
-serve(async req=>{
+serve(async (req, correlation)=>{
   const {token}=await actor(req); const data=await body(req);
   const destination=await read(token,'directions_context',{id:uuid(data.booking_id)});
   const latitude=Number(data.latitude),longitude=Number(data.longitude);
@@ -11,5 +11,5 @@ serve(async req=>{
     body:JSON.stringify({origin:{location:{latLng:{latitude,longitude}}},destination:{location:{latLng:{latitude:destination.latitude,longitude:destination.longitude}}},travelMode:'DRIVE',routingPreference:'TRAFFIC_AWARE',computeAlternativeRoutes:false,languageCode:'en',units:'METRIC'}),
   }));
   requireValue(result.routes?.length>0,'ROUTE_UNAVAILABLE','No route is currently available. Your booking and address are still accessible.',503);
-  return json({...destination,route:result.routes[0]});
+  return json({...destination,route:result.routes[0],correlation_id:correlation});
 });

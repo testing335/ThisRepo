@@ -6,9 +6,9 @@ create extension if not exists pgtap with schema extensions;
 select extensions.plan(18);
 
 insert into auth.users(id,aud,role,email,email_confirmed_at,raw_user_meta_data) values
-('11111111-1111-4111-8111-111111111111','authenticated','authenticated','consumer@pnc-test.invalid',now(),'{"display_name":"Test Consumer","terms_accepted":true,"terms_version":"2026-10-06"}'),
-('22222222-2222-4222-8222-222222222222','authenticated','authenticated','provider@pnc-test.invalid',now(),'{"display_name":"Test Provider","terms_accepted":true,"terms_version":"2026-10-06"}'),
-('33333333-3333-4333-8333-333333333333','authenticated','authenticated','admin@pnc-test.invalid',now(),'{"display_name":"Test Admin","terms_accepted":true,"terms_version":"2026-10-06"}');
+('11111111-1111-4111-8111-111111111111','authenticated','authenticated','consumer@pnc-test.invalid',now(),'{"display_name":"Test Consumer","terms_accepted":true,"terms_version":"2026-12-02","privacy_version":"2026-12-02"}'),
+('22222222-2222-4222-8222-222222222222','authenticated','authenticated','provider@pnc-test.invalid',now(),'{"display_name":"Test Provider","terms_accepted":true,"terms_version":"2026-12-02","privacy_version":"2026-12-02"}'),
+('33333333-3333-4333-8333-333333333333','authenticated','authenticated','admin@pnc-test.invalid',now(),'{"display_name":"Test Admin","terms_accepted":true,"terms_version":"2026-12-02","privacy_version":"2026-12-02"}');
 insert into auth.sessions(id,user_id,created_at,updated_at) values
 ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','11111111-1111-4111-8111-111111111111',now(),now()),
 ('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb','22222222-2222-4222-8222-222222222222',now(),now()),

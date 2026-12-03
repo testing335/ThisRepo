@@ -1,5 +1,5 @@
 {
-  "as_of": "2026-12-02",
+  "as_of": "2026-12-03",
   "latest_verified_build": {
     "version": "1.0.0+5",
     "run_id": 40280930290,
@@ -27,11 +27,11 @@
   },
   "current_source": {
     "version": "1.0.0+6",
-    "scope": "MapLibre vector maps, 11-screen consumer & 10-screen provider flows, direct-payment dual confirmations, and full 57-finding audit remediation",
-    "flutter_verification": "local strict analysis and full widget/regression test suite; CI APK build pending push",
+    "scope": "MapLibre vector maps, 11-screen consumer & 10-screen provider flows, direct-payment dual confirmations, and audit remediation + recheck fixes",
+    "flutter_verification": "local strict analysis and full widget/regression test suite (84 Flutter tests); hosted DB/pgTAP and full end-to-end live acceptance pending",
     "configuration_tests": 5,
     "configuration_result": "passed locally",
-    "node_tests": 23,
+    "node_tests": 24,
     "node_result": "passed locally",
     "source_checks": "passed locally"
   },
@@ -49,5 +49,5 @@
   "visual_acceptance": "pending; current screenshot artifacts have not been retrieved for inspection",
   "production_release": "blocked by remaining acceptance and external configuration",
   "feature_audit": "docs/FEATURE_STATUS.md",
-  "repository_layout": "Expanded source folders; CI runs directly on checkout. CI 34 remains the last verified runtime baseline until the layout validation run completes."
+  "repository_layout": "Expanded source folders; CI runs directly on checkout. CI 34 remains the last full multi-job baseline until hosted DB/pgTAP and native acceptance runs are re-executed."
 }

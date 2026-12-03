@@ -7,13 +7,25 @@ alter table private.profiles add column if not exists last_name text check(last_
 alter table private.profiles add column if not exists cnic text check(cnic is null or length(cnic) between 5 and 25);
 alter table private.profiles add column if not exists gender text check(gender is null or gender in ('male','female','other','prefer_not_to_say'));
 
--- 2. Provider previous_status for safe suspension/reinstatement (#01)
+-- 2. Provider previous_status for safe suspension/reinstatement (#01) + backfill pre-upgrade suspended providers
 alter table private.provider_applications add column if not exists previous_status text check(previous_status is null or previous_status in ('draft','pending','approved','changes_requested','rejected'));
+update private.provider_applications pa
+set previous_status = coalesce(
+ (select r.status from private.provider_application_revisions r where r.application_id = pa.id and r.status <> 'suspended' order by r.revision desc limit 1),
+ case when exists(select 1 from private.audit au where au.entity_type = 'provider' and au.entity_id = pa.id and au.action = 'provider.approved')
+       and not exists(select 1 from private.audit au where au.entity_type = 'provider' and au.entity_id = pa.id and au.action in ('provider.rejected','provider.changes_requested')
+        and au.created_at > coalesce((select max(au2.created_at) from private.audit au2 where au2.entity_type = 'provider' and au2.entity_id = pa.id and au2.action = 'provider.approved'), '-infinity'::timestamptz))
+      then 'approved' else 'draft' end
+)
+where pa.status = 'suspended' and pa.previous_status is null;
 
--- 3. Listing owner pause intent (#15)
+-- 3. Listing owner pause intent (#15) + backfill pre-upgrade paused approved listings
 alter table private.listings add column if not exists paused_by_owner boolean not null default false;
+update private.listings
+set paused_by_owner = true
+where approved_revision_id is not null and not active and not archived;
 
--- 4. Direct-payment dual participant confirmation columns on obligations (#65)
+-- 4. Direct-payment dual participant confirmation columns on obligations (#65) + protect historical gateway payments
 alter table private.obligations add column if not exists payment_mode text not null default 'direct' check(payment_mode in ('direct','gateway'));
 alter table private.obligations add column if not exists consumer_confirmed boolean;
 alter table private.obligations add column if not exists consumer_confirmed_at timestamptz;
@@ -23,24 +35,44 @@ alter table private.obligations add column if not exists provider_confirmed bool
 alter table private.obligations add column if not exists provider_confirmed_at timestamptz;
 alter table private.obligations add column if not exists provider_confirmed_by uuid references private.profiles(id);
 alter table private.obligations add column if not exists provider_payment_note text check(provider_payment_note is null or length(provider_payment_note)<=200);
+update private.obligations o
+set payment_mode = 'gateway'
+where o.payment_mode = 'direct'
+  and o.consumer_confirmed is null
+  and o.provider_confirmed is null
+  and (
+   o.purpose = 'fine'
+   or o.status in ('paid','reversed','waived')
+   or exists(select 1 from private.payment_attempts pa where pa.obligation_id = o.id)
+   or exists(select 1 from private.earnings e where e.obligation_id = o.id)
+  );
 
 -- 5. Support conversation reports in private.cases (#34)
 alter table private.cases drop constraint if exists cases_entity_type_check;
 alter table private.cases add constraint cases_entity_type_check check(entity_type in ('listing','booking','review','message','conversation','payment','completion','account'));
 
--- 6. Atomic purge claim tracking on private.files (#42)
+-- 6. Atomic purge claim, physical storage cleanup, and upload abort tombstones (#42, #57)
 alter table private.files add column if not exists purge_claimed_at timestamptz;
+alter table private.files add column if not exists storage_removed_at timestamptz;
+update private.files set storage_removed_at = removed_at where removed_at is not null and storage_removed_at is null;
+create table if not exists private.aborted_uploads (file_id uuid primary key, aborted_at timestamptz not null default now());
+alter table private.aborted_uploads enable row level security;
+revoke all on private.aborted_uploads from anon, authenticated, public;
 
--- 7. Per-device push delivery tracking & skipped state on push_outbox (#46)
+-- 7. Data request verifiable fulfillment disposition (#43)
+alter table private.data_requests add column if not exists disposition jsonb;
+
+-- 8. Per-device push delivery tracking & skipped state on push_outbox (#46)
 alter table private.push_outbox add column if not exists delivered_tokens text[] not null default '{}';
 alter table private.push_outbox drop constraint if exists push_outbox_state_check;
 alter table private.push_outbox add constraint push_outbox_state_check check(state in ('pending','leased','delivered','skipped','failed'));
 
--- 8. Policy version defaults for independent terms & privacy versions (#04)
+-- 9. Policy version defaults for independent terms & privacy versions (#04)
 alter table private.policy_versions alter column terms_version set default '2026-12-02';
 alter table private.policy_versions alter column privacy_version set default '2026-12-02';
 
--- 9. Updated functions
+-- 10. Updated functions
+
 create or replace function private.auth_profile_created() returns trigger language plpgsql security definer set search_path='' as $$
 #variable_conflict use_column
 declare expected_terms text; expected_privacy text; submitted_terms text; submitted_privacy text;
@@ -71,12 +103,6 @@ begin
  return new;
 end $$;
 
-create or replace function private.audit_event(u uuid, a text, kind text, target uuid, detail jsonb default '{}', correlation uuid default null)
-returns void language sql set search_path='' as $$
- insert into private.audit(actor_id,action,entity_type,entity_id,detail,correlation_id)
- values(u,a,kind,target,detail,coalesce(correlation,nullif(current_setting('pnc.correlation_id',true),'')::uuid,gen_random_uuid()))
-$$;
-
 create or replace function private.peak_occupancy(resource uuid, starts timestamptz, finishes timestamptz, excluded uuid default null)
 returns integer language sql stable set search_path='' as $$
  with relevant as (
@@ -87,6 +113,135 @@ returns integer language sql stable set search_path='' as $$
  totals as(select t,sum(delta) delta from events group by t), occupied as(select sum(delta) over(order by t) n from totals)
  select coalesce(max(n),0)::integer from occupied
 $$;
+create function private.valid_opening(opening jsonb) returns boolean language plpgsql immutable set search_path='' as $$
+#variable_conflict use_column
+declare x jsonb;
+begin
+ if opening is null or jsonb_typeof(opening) is distinct from 'array' or jsonb_array_length(opening)>28 then return false; end if;
+ for x in select value from jsonb_array_elements(opening) loop
+  if jsonb_typeof(x) is distinct from 'object' or not(x ?& array['weekday','start_minute','end_minute']) or
+     jsonb_typeof(x->'weekday') is distinct from 'number' or jsonb_typeof(x->'start_minute') is distinct from 'number' or jsonb_typeof(x->'end_minute') is distinct from 'number' or (x->>'weekday')::integer not between 0 and 6 or
+     (x->>'start_minute')::integer not between 0 and 1439 or (x->>'end_minute')::integer not between 1 and 1440 or
+     (x->>'start_minute')::integer >= (x->>'end_minute')::integer then return false; end if;
+ end loop; return true;
+exception when others then return false; end $$;
+
+create or replace function private.validate_interval(l private.listings, revision private.listing_revisions, vehicle private.vehicles, starts timestamptz, finishes timestamptz, excluded uuid default null, policy_id uuid default null)
+returns void language plpgsql stable set search_path='' as $$
+#variable_conflict use_column
+declare r record; p private.policy_versions;
+begin
+ if not private.listing_eligible(l) then raise exception 'LISTING_UNAVAILABLE: This listing is unavailable for new bookings.'; end if;
+ if starts is null or finishes is null or starts<=now() or starts>=finishes or finishes-starts>interval '7 days' then
+  raise exception 'INVALID_INTERVAL: Choose a future interval up to seven days.'; end if;
+ if vehicle.id is null or vehicle.archived or not(vehicle.category=any(revision.vehicle_types)) then
+  raise exception 'VEHICLE_INCOMPATIBLE: The vehicle does not fit this listing.'; end if;
+ if revision.service_type<>'parking' and not vehicle.electric then raise exception 'VEHICLE_INCOMPATIBLE: Charging requires an electric vehicle.'; end if;
+ if policy_id is null then p:=private.current_policy(); else select * into p from private.policy_versions where id=policy_id; end if;
+ for r in select x.*,q.quantity from private.listing_resources q join private.resources x on x.id=q.resource_id where q.revision_id=revision.id loop
+  if r.kind='charging' and r.connector is distinct from vehicle.connector then raise exception 'CONNECTOR_INCOMPATIBLE: Select a compatible connector.'; end if;
+  if not private.resource_open(r.id,starts,finishes) then raise exception 'OUTSIDE_AVAILABILITY: The resource is closed or blocked during this interval.'; end if;
+  if private.peak_occupancy(r.id,starts,finishes+(p.turnaround_minutes*interval '1 minute'),excluded)+r.quantity>r.capacity then
+   raise exception 'SLOT_UNAVAILABLE: The requested resource capacity is already reserved.'; end if;
+ end loop;
+end $$;
+
+create or replace function private.booking_chat_active(booking_status text) returns boolean language sql immutable set search_path='' as $$
+ select booking_status in ('confirmed','checked_in','in_progress','completion_pending')
+$$;
+create function private.conversation_accessible(c private.conversations) returns boolean language sql stable set search_path='' as $$
+ select case when c.booking_id is null then true else exists(select 1 from private.bookings b where b.id=c.booking_id and private.booking_chat_active(b.status)) end
+$$;
+create function private.direct_payment_status(consumer_paid boolean, provider_received boolean) returns text language sql immutable set search_path='' as $$
+ select case
+  when consumer_paid is true and provider_received is true then 'confirmed_by_both'
+  when consumer_paid is false and provider_received is false then 'both_report_unpaid'
+  when (consumer_paid is true and provider_received is false) or (consumer_paid is false and provider_received is true) then 'disagreement'
+  when consumer_paid is true and provider_received is null then 'consumer_reported_paid'
+  when consumer_paid is null and provider_received is true then 'provider_reported_received'
+  when (consumer_paid is false and provider_received is null) or (consumer_paid is null and provider_received is false) then 'one_reports_unpaid'
+  else 'awaiting_confirmations'
+ end
+$$;
+create function private.booking_json(b private.bookings, viewer uuid) returns jsonb language sql stable set search_path='' as $$
+ select to_jsonb(b)||jsonb_build_object('consumer_name',(select display_name from private.profiles where id=b.consumer_id),
+ 'provider_name',(select display_name from private.profiles where id=b.provider_id),
+ 'chat_open',private.booking_chat_active(b.status),
+ 'dispute_open',exists(select 1 from private.cases cs where cs.entity_type='completion' and cs.entity_id=b.id and cs.status in ('open','investigating')),
+ 'obligation', (select (case when viewer=b.provider_id then to_jsonb(o) else to_jsonb(o)-'fee_basis_points' end)||jsonb_build_object('confirmation_status',case when o.purpose='service' and o.payment_mode='direct' then private.direct_payment_status(o.consumer_confirmed,o.provider_confirmed) else null end) from private.obligations o where o.booking_id=b.id),
+ 'review',(select to_jsonb(r) from private.reviews r where r.booking_id=b.id),
+ 'events',coalesce((select jsonb_agg(to_jsonb(e) order by e.created_at) from private.booking_events e where e.booking_id=b.id),'[]'::jsonb))
+$$;
+create function private.earning_json(e private.earnings) returns jsonb language sql stable set search_path='' as $$
+ select to_jsonb(e)||jsonb_build_object('booking_id',o.booking_id,'payment_reference',a.reference,'payment_provider',a.provider,'payment_status',a.status,'currency',a.currency,'environment',a.environment,'verified_at',a.verified_at,'reversed_at',a.reversed_at)
+ from private.obligations o join private.payment_attempts a on a.id=e.payment_attempt_id where o.id=e.obligation_id
+$$;
+create function private.message_blocked(body text) returns boolean language plpgsql immutable set search_path='' as $$
+#variable_conflict use_column
+declare v text:=lower(normalize(body,NFKC)); stripped text;
+begin
+ v:=translate(v,'٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹','01234567890123456789');
+ v:=regexp_replace(v,'[\u200B-\u200F\u202A-\u202E\u2060-\u206F]','','g');
+ v:=regexp_replace(v,'\m(at)\M','@','g'); v:=regexp_replace(v,'\m(dot)\M','.','g');
+ v:=regexp_replace(v,'\mzero\M','0','g');v:=regexp_replace(v,'\mone\M','1','g');v:=regexp_replace(v,'\mtwo\M','2','g');v:=regexp_replace(v,'\mthree\M','3','g');v:=regexp_replace(v,'\mfour\M','4','g');v:=regexp_replace(v,'\mfive\M','5','g');v:=regexp_replace(v,'\msix\M','6','g');v:=regexp_replace(v,'\mseven\M','7','g');v:=regexp_replace(v,'\meight\M','8','g');v:=regexp_replace(v,'\mnine\M','9','g');
+ -- Strip ordinary calendar dates (YYYY-MM-DD, DD/MM/YYYY) and clock times (HH:MM)
+ -- before checking for contiguous phone-number digit sequences (#39).
+ stripped:=regexp_replace(v,'\m[0-9]{4}[-/.][0-9]{1,2}[-/.][0-9]{1,2}\M',' ','g');
+ stripped:=regexp_replace(stripped,'\m[0-9]{1,2}[-/.][0-9]{1,2}[-/.][0-9]{2,4}\M',' ','g');
+ stripped:=regexp_replace(stripped,'\m[0-9]{1,2}:[0-9]{2}(:[0-9]{2})?\M',' ','g');
+ return stripped ~ '(^|[^0-9a-z])(\+?92|0)[[:space:]().-]*3([[:space:]().-]*[0-9]){9}([^0-9]|$)'
+  or stripped ~ '(^|[^0-9a-z])\+?([0-9][[:space:]().-]*){8,}([^0-9]|$)'
+  or v~'[a-z0-9._%+-]+[[:space:]]*@[[:space:]]*[a-z0-9.-]+[[:space:]]*\.[[:space:]]*[a-z]{2,}'
+  or v~'(https?://|www\.|wa\.me/|t\.me/|@[a-z0-9_]{3,})'
+  or v~'(whatsapp|telegram|instagram|snapchat|facebook|call me|contact me)';
+end $$;
+
+create or replace function private.conversation_accessible(c private.conversations) returns boolean language sql stable set search_path='' as $$
+ select case when c.booking_id is null then true else exists(select 1 from private.bookings b where b.id=c.booking_id and private.booking_chat_active(b.status)) end
+$$;
+create function private.direct_payment_status(consumer_paid boolean, provider_received boolean) returns text language sql immutable set search_path='' as $$
+ select case
+  when consumer_paid is true and provider_received is true then 'confirmed_by_both'
+  when consumer_paid is false and provider_received is false then 'both_report_unpaid'
+  when (consumer_paid is true and provider_received is false) or (consumer_paid is false and provider_received is true) then 'disagreement'
+  when consumer_paid is true and provider_received is null then 'consumer_reported_paid'
+  when consumer_paid is null and provider_received is true then 'provider_reported_received'
+  when (consumer_paid is false and provider_received is null) or (consumer_paid is null and provider_received is false) then 'one_reports_unpaid'
+  else 'awaiting_confirmations'
+ end
+$$;
+create function private.booking_json(b private.bookings, viewer uuid) returns jsonb language sql stable set search_path='' as $$
+ select to_jsonb(b)||jsonb_build_object('consumer_name',(select display_name from private.profiles where id=b.consumer_id),
+ 'provider_name',(select display_name from private.profiles where id=b.provider_id),
+ 'chat_open',private.booking_chat_active(b.status),
+ 'dispute_open',exists(select 1 from private.cases cs where cs.entity_type='completion' and cs.entity_id=b.id and cs.status in ('open','investigating')),
+ 'obligation', (select (case when viewer=b.provider_id then to_jsonb(o) else to_jsonb(o)-'fee_basis_points' end)||jsonb_build_object('confirmation_status',case when o.purpose='service' and o.payment_mode='direct' then private.direct_payment_status(o.consumer_confirmed,o.provider_confirmed) else null end) from private.obligations o where o.booking_id=b.id),
+ 'review',(select to_jsonb(r) from private.reviews r where r.booking_id=b.id),
+ 'events',coalesce((select jsonb_agg(to_jsonb(e) order by e.created_at) from private.booking_events e where e.booking_id=b.id),'[]'::jsonb))
+$$;
+create function private.earning_json(e private.earnings) returns jsonb language sql stable set search_path='' as $$
+ select to_jsonb(e)||jsonb_build_object('booking_id',o.booking_id,'payment_reference',a.reference,'payment_provider',a.provider,'payment_status',a.status,'currency',a.currency,'environment',a.environment,'verified_at',a.verified_at,'reversed_at',a.reversed_at)
+ from private.obligations o join private.payment_attempts a on a.id=e.payment_attempt_id where o.id=e.obligation_id
+$$;
+create function private.message_blocked(body text) returns boolean language plpgsql immutable set search_path='' as $$
+#variable_conflict use_column
+declare v text:=lower(normalize(body,NFKC)); stripped text;
+begin
+ v:=translate(v,'٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹','01234567890123456789');
+ v:=regexp_replace(v,'[\u200B-\u200F\u202A-\u202E\u2060-\u206F]','','g');
+ v:=regexp_replace(v,'\m(at)\M','@','g'); v:=regexp_replace(v,'\m(dot)\M','.','g');
+ v:=regexp_replace(v,'\mzero\M','0','g');v:=regexp_replace(v,'\mone\M','1','g');v:=regexp_replace(v,'\mtwo\M','2','g');v:=regexp_replace(v,'\mthree\M','3','g');v:=regexp_replace(v,'\mfour\M','4','g');v:=regexp_replace(v,'\mfive\M','5','g');v:=regexp_replace(v,'\msix\M','6','g');v:=regexp_replace(v,'\mseven\M','7','g');v:=regexp_replace(v,'\meight\M','8','g');v:=regexp_replace(v,'\mnine\M','9','g');
+ -- Strip ordinary calendar dates (YYYY-MM-DD, DD/MM/YYYY) and clock times (HH:MM)
+ -- before checking for contiguous phone-number digit sequences (#39).
+ stripped:=regexp_replace(v,'\m[0-9]{4}[-/.][0-9]{1,2}[-/.][0-9]{1,2}\M',' ','g');
+ stripped:=regexp_replace(stripped,'\m[0-9]{1,2}[-/.][0-9]{1,2}[-/.][0-9]{2,4}\M',' ','g');
+ stripped:=regexp_replace(stripped,'\m[0-9]{1,2}:[0-9]{2}(:[0-9]{2})?\M',' ','g');
+ return stripped ~ '(^|[^0-9a-z])(\+?92|0)[[:space:]().-]*3([[:space:]().-]*[0-9]){9}([^0-9]|$)'
+  or stripped ~ '(^|[^0-9a-z])\+?([0-9][[:space:]().-]*){8,}([^0-9]|$)'
+  or v~'[a-z0-9._%+-]+[[:space:]]*@[[:space:]]*[a-z0-9.-]+[[:space:]]*\.[[:space:]]*[a-z]{2,}'
+  or v~'(https?://|www\.|wa\.me/|t\.me/|@[a-z0-9_]{3,})'
+  or v~'(whatsapp|telegram|instagram|snapchat|facebook|call me|contact me)';
+end $$;
 
 create or replace function private.direct_payment_status(consumer_paid boolean, provider_received boolean) returns text language sql immutable set search_path='' as $$
  select case
@@ -99,16 +254,71 @@ create or replace function private.direct_payment_status(consumer_paid boolean, 
   else 'awaiting_confirmations'
  end
 $$;
+create function private.booking_json(b private.bookings, viewer uuid) returns jsonb language sql stable set search_path='' as $$
+ select to_jsonb(b)||jsonb_build_object('consumer_name',(select display_name from private.profiles where id=b.consumer_id),
+ 'provider_name',(select display_name from private.profiles where id=b.provider_id),
+ 'chat_open',private.booking_chat_active(b.status),
+ 'dispute_open',exists(select 1 from private.cases cs where cs.entity_type='completion' and cs.entity_id=b.id and cs.status in ('open','investigating')),
+ 'obligation', (select (case when viewer=b.provider_id then to_jsonb(o) else to_jsonb(o)-'fee_basis_points' end)||jsonb_build_object('confirmation_status',case when o.purpose='service' and o.payment_mode='direct' then private.direct_payment_status(o.consumer_confirmed,o.provider_confirmed) else null end) from private.obligations o where o.booking_id=b.id),
+ 'review',(select to_jsonb(r) from private.reviews r where r.booking_id=b.id),
+ 'events',coalesce((select jsonb_agg(to_jsonb(e) order by e.created_at) from private.booking_events e where e.booking_id=b.id),'[]'::jsonb))
+$$;
+create function private.earning_json(e private.earnings) returns jsonb language sql stable set search_path='' as $$
+ select to_jsonb(e)||jsonb_build_object('booking_id',o.booking_id,'payment_reference',a.reference,'payment_provider',a.provider,'payment_status',a.status,'currency',a.currency,'environment',a.environment,'verified_at',a.verified_at,'reversed_at',a.reversed_at)
+ from private.obligations o join private.payment_attempts a on a.id=e.payment_attempt_id where o.id=e.obligation_id
+$$;
+create function private.message_blocked(body text) returns boolean language plpgsql immutable set search_path='' as $$
+#variable_conflict use_column
+declare v text:=lower(normalize(body,NFKC)); stripped text;
+begin
+ v:=translate(v,'٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹','01234567890123456789');
+ v:=regexp_replace(v,'[\u200B-\u200F\u202A-\u202E\u2060-\u206F]','','g');
+ v:=regexp_replace(v,'\m(at)\M','@','g'); v:=regexp_replace(v,'\m(dot)\M','.','g');
+ v:=regexp_replace(v,'\mzero\M','0','g');v:=regexp_replace(v,'\mone\M','1','g');v:=regexp_replace(v,'\mtwo\M','2','g');v:=regexp_replace(v,'\mthree\M','3','g');v:=regexp_replace(v,'\mfour\M','4','g');v:=regexp_replace(v,'\mfive\M','5','g');v:=regexp_replace(v,'\msix\M','6','g');v:=regexp_replace(v,'\mseven\M','7','g');v:=regexp_replace(v,'\meight\M','8','g');v:=regexp_replace(v,'\mnine\M','9','g');
+ -- Strip ordinary calendar dates (YYYY-MM-DD, DD/MM/YYYY) and clock times (HH:MM)
+ -- before checking for contiguous phone-number digit sequences (#39).
+ stripped:=regexp_replace(v,'\m[0-9]{4}[-/.][0-9]{1,2}[-/.][0-9]{1,2}\M',' ','g');
+ stripped:=regexp_replace(stripped,'\m[0-9]{1,2}[-/.][0-9]{1,2}[-/.][0-9]{2,4}\M',' ','g');
+ stripped:=regexp_replace(stripped,'\m[0-9]{1,2}:[0-9]{2}(:[0-9]{2})?\M',' ','g');
+ return stripped ~ '(^|[^0-9a-z])(\+?92|0)[[:space:]().-]*3([[:space:]().-]*[0-9]){9}([^0-9]|$)'
+  or stripped ~ '(^|[^0-9a-z])\+?([0-9][[:space:]().-]*){8,}([^0-9]|$)'
+  or v~'[a-z0-9._%+-]+[[:space:]]*@[[:space:]]*[a-z0-9.-]+[[:space:]]*\.[[:space:]]*[a-z]{2,}'
+  or v~'(https?://|www\.|wa\.me/|t\.me/|@[a-z0-9_]{3,})'
+  or v~'(whatsapp|telegram|instagram|snapchat|facebook|call me|contact me)';
+end $$;
 
 create or replace function private.booking_json(b private.bookings, viewer uuid) returns jsonb language sql stable set search_path='' as $$
  select to_jsonb(b)||jsonb_build_object('consumer_name',(select display_name from private.profiles where id=b.consumer_id),
  'provider_name',(select display_name from private.profiles where id=b.provider_id),
  'chat_open',private.booking_chat_active(b.status),
  'dispute_open',exists(select 1 from private.cases cs where cs.entity_type='completion' and cs.entity_id=b.id and cs.status in ('open','investigating')),
- 'obligation', (select (case when viewer=b.provider_id then to_jsonb(o) else to_jsonb(o)-'fee_basis_points' end)||jsonb_build_object('confirmation_status',private.direct_payment_status(o.consumer_confirmed,o.provider_confirmed)) from private.obligations o where o.booking_id=b.id),
+ 'obligation', (select (case when viewer=b.provider_id then to_jsonb(o) else to_jsonb(o)-'fee_basis_points' end)||jsonb_build_object('confirmation_status',case when o.purpose='service' and o.payment_mode='direct' then private.direct_payment_status(o.consumer_confirmed,o.provider_confirmed) else null end) from private.obligations o where o.booking_id=b.id),
  'review',(select to_jsonb(r) from private.reviews r where r.booking_id=b.id),
  'events',coalesce((select jsonb_agg(to_jsonb(e) order by e.created_at) from private.booking_events e where e.booking_id=b.id),'[]'::jsonb))
 $$;
+create function private.earning_json(e private.earnings) returns jsonb language sql stable set search_path='' as $$
+ select to_jsonb(e)||jsonb_build_object('booking_id',o.booking_id,'payment_reference',a.reference,'payment_provider',a.provider,'payment_status',a.status,'currency',a.currency,'environment',a.environment,'verified_at',a.verified_at,'reversed_at',a.reversed_at)
+ from private.obligations o join private.payment_attempts a on a.id=e.payment_attempt_id where o.id=e.obligation_id
+$$;
+create function private.message_blocked(body text) returns boolean language plpgsql immutable set search_path='' as $$
+#variable_conflict use_column
+declare v text:=lower(normalize(body,NFKC)); stripped text;
+begin
+ v:=translate(v,'٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹','01234567890123456789');
+ v:=regexp_replace(v,'[\u200B-\u200F\u202A-\u202E\u2060-\u206F]','','g');
+ v:=regexp_replace(v,'\m(at)\M','@','g'); v:=regexp_replace(v,'\m(dot)\M','.','g');
+ v:=regexp_replace(v,'\mzero\M','0','g');v:=regexp_replace(v,'\mone\M','1','g');v:=regexp_replace(v,'\mtwo\M','2','g');v:=regexp_replace(v,'\mthree\M','3','g');v:=regexp_replace(v,'\mfour\M','4','g');v:=regexp_replace(v,'\mfive\M','5','g');v:=regexp_replace(v,'\msix\M','6','g');v:=regexp_replace(v,'\mseven\M','7','g');v:=regexp_replace(v,'\meight\M','8','g');v:=regexp_replace(v,'\mnine\M','9','g');
+ -- Strip ordinary calendar dates (YYYY-MM-DD, DD/MM/YYYY) and clock times (HH:MM)
+ -- before checking for contiguous phone-number digit sequences (#39).
+ stripped:=regexp_replace(v,'\m[0-9]{4}[-/.][0-9]{1,2}[-/.][0-9]{1,2}\M',' ','g');
+ stripped:=regexp_replace(stripped,'\m[0-9]{1,2}[-/.][0-9]{1,2}[-/.][0-9]{2,4}\M',' ','g');
+ stripped:=regexp_replace(stripped,'\m[0-9]{1,2}:[0-9]{2}(:[0-9]{2})?\M',' ','g');
+ return stripped ~ '(^|[^0-9a-z])(\+?92|0)[[:space:]().-]*3([[:space:]().-]*[0-9]){9}([^0-9]|$)'
+  or stripped ~ '(^|[^0-9a-z])\+?([0-9][[:space:]().-]*){8,}([^0-9]|$)'
+  or v~'[a-z0-9._%+-]+[[:space:]]*@[[:space:]]*[a-z0-9.-]+[[:space:]]*\.[[:space:]]*[a-z]{2,}'
+  or v~'(https?://|www\.|wa\.me/|t\.me/|@[a-z0-9_]{3,})'
+  or v~'(whatsapp|telegram|instagram|snapchat|facebook|call me|contact me)';
+end $$;
 
 create or replace function private.message_blocked(body text) returns boolean language plpgsql immutable set search_path='' as $$
 #variable_conflict use_column
@@ -183,9 +393,6 @@ returns boolean language sql stable security invoker set search_path='' as $$
    and (a.status='pending' or coalesce(a.reviewed_at,a.created_at)>now()-((select record_retention_days from policy)*interval '1 day'))
  )
 $$;
-create index if not exists cases_retention_entity_idx on private.cases(entity_type,entity_id,status);
-create index if not exists files_retention_due_idx on private.files(superseded_at) where removed_at is null;
-create index if not exists messages_retention_due_idx on private.messages(created_at);
 
 create or replace function private.pnc_read(action text, data jsonb default '{}') returns jsonb language plpgsql security definer set search_path='' as $$
 #variable_conflict use_column
@@ -271,7 +478,7 @@ begin
    'appeals',coalesce((select jsonb_agg(to_jsonb(a)||jsonb_build_object('files',coalesce((select jsonb_agg(to_jsonb(f)-'path') from private.files f where f.entity_type='appeal' and f.entity_id=a.id and f.removed_at is null and f.superseded_at is null),'[]'::jsonb)) order by created_at desc) from private.appeals a where a.restriction_id=r.id),'[]'::jsonb)) order by r.created_at desc),'[]'::jsonb) into result from private.restrictions r where r.user_id=u;
  when 'obligations' then
   select coalesce(jsonb_agg(to_jsonb(x)-'fee_basis_points'||jsonb_build_object(
-   'confirmation_status',private.direct_payment_status(x.consumer_confirmed,x.provider_confirmed),
+   'confirmation_status',case when x.purpose='service' and x.payment_mode='direct' then private.direct_payment_status(x.consumer_confirmed,x.provider_confirmed) else null end,
    'provider_name',(select display_name from private.profiles where id=x.provider_id),
    'listing_title',(select b.snapshot->'listing'->>'title' from private.bookings b where b.id=x.booking_id),
    'starts_at',(select b.starts_at from private.bookings b where b.id=x.booking_id),
@@ -300,7 +507,7 @@ begin
    'pending_listings',(select count(*) from private.listing_revisions r join private.listings l on l.id=r.listing_id where l.owner_id=u and r.status='pending'));
  when 'earnings_export' then
   result:=jsonb_build_object('entries',coalesce((select jsonb_agg(private.earning_json(e)) from private.earnings e where e.provider_id=u),'[]'::jsonb),
-   'direct_payments',coalesce((select jsonb_agg(to_jsonb(o)||jsonb_build_object('confirmation_status',private.direct_payment_status(o.consumer_confirmed,o.provider_confirmed),'consumer_name',(select display_name from private.profiles where id=o.consumer_id),'listing_title',(select b.snapshot->'listing'->>'title' from private.bookings b where b.id=o.booking_id))) from private.obligations o where o.provider_id=u and o.purpose='service'),'[]'::jsonb),
+   'direct_payments',coalesce((select jsonb_agg(to_jsonb(o)||jsonb_build_object('confirmation_status',private.direct_payment_status(o.consumer_confirmed,o.provider_confirmed),'consumer_name',(select display_name from private.profiles where id=o.consumer_id),'listing_title',(select b.snapshot->'listing'->>'title' from private.bookings b where b.id=o.booking_id))) from private.obligations o where o.provider_id=u and o.purpose='service' and o.payment_mode='direct'),'[]'::jsonb),
    'settlements',coalesce((select jsonb_agg(to_jsonb(s)) from private.settlements s where s.provider_id=u),'[]'::jsonb),'adjustments',coalesce((select jsonb_agg(to_jsonb(a)) from private.adjustments a join private.earnings e on e.id=a.earning_id where e.provider_id=u),'[]'::jsonb));
  when 'admin_settlement_context' then
   perform private.require_admin();target:=(data->>'provider_id')::uuid;
@@ -309,11 +516,11 @@ begin
   select jsonb_build_object(
    'gross_minor',coalesce(sum(gross_minor) filter(where not reversed),0),'fee_minor',coalesce(sum(fee_minor) filter(where not reversed),0),'net_minor',coalesce(sum(net_minor) filter(where not reversed),0),
    'settled_minor',coalesce((select sum(amount_minor) from private.settlements where provider_id=u and status='settled'),0),
-   'agreed_total_minor',coalesce((select sum(amount_minor) from private.obligations where provider_id=u and purpose='service'),0),
-   'confirmed_by_both_minor',coalesce((select sum(amount_minor) from private.obligations where provider_id=u and purpose='service' and consumer_confirmed is true and provider_confirmed is true),0),
-   'awaiting_confirmation_minor',coalesce((select sum(amount_minor) from private.obligations where provider_id=u and purpose='service' and not(consumer_confirmed is true and provider_confirmed is true)),0),
-   'disagreement_count',(select count(*) from private.obligations where provider_id=u and purpose='service' and private.direct_payment_status(consumer_confirmed,provider_confirmed)='disagreement'),
-   'direct_payments_total',(select count(*) from private.obligations where provider_id=u and purpose='service'),
+   'agreed_total_minor',coalesce((select sum(amount_minor) from private.obligations where provider_id=u and purpose='service' and payment_mode='direct'),0),
+   'confirmed_by_both_minor',coalesce((select sum(amount_minor) from private.obligations where provider_id=u and purpose='service' and payment_mode='direct' and consumer_confirmed is true and provider_confirmed is true),0),
+   'awaiting_confirmation_minor',coalesce((select sum(amount_minor) from private.obligations where provider_id=u and purpose='service' and payment_mode='direct' and not(consumer_confirmed is true and provider_confirmed is true)),0),
+   'disagreement_count',(select count(*) from private.obligations where provider_id=u and purpose='service' and payment_mode='direct' and private.direct_payment_status(consumer_confirmed,provider_confirmed)='disagreement'),
+   'direct_payments_total',(select count(*) from private.obligations where provider_id=u and purpose='service' and payment_mode='direct'),
    'direct_payments',coalesce((select jsonb_agg(to_jsonb(x)||jsonb_build_object(
      'confirmation_status',private.direct_payment_status(x.consumer_confirmed,x.provider_confirmed),
      'consumer_name',(select display_name from private.profiles where id=x.consumer_id),
@@ -321,7 +528,7 @@ begin
      'starts_at',(select b.starts_at from private.bookings b where b.id=x.booking_id),
      'ends_at',(select b.ends_at from private.bookings b where b.id=x.booking_id),
      'completed_at',(select b.completed_at from private.bookings b where b.id=x.booking_id)) order by x.created_at desc)
-    from (select * from private.obligations where provider_id=u and purpose='service' order by created_at desc limit lim offset off) x),'[]'::jsonb),
+    from (select * from private.obligations where provider_id=u and purpose='service' and payment_mode='direct' order by created_at desc limit lim offset off) x),'[]'::jsonb),
    'entries',coalesce((select jsonb_agg(private.earning_json(x)) from (select * from private.earnings where provider_id=u order by created_at desc limit lim offset off) x),'[]'::jsonb),
    'settlements',coalesce((select jsonb_agg(to_jsonb(s) order by created_at desc) from private.settlements s where s.provider_id=u),'[]'::jsonb)) into result from private.earnings where provider_id=u;
  when 'conversations' then
@@ -658,7 +865,7 @@ begin
      insert into private.restrictions(user_id,reason,explanation,policy_id) values(u,'cancellation','Three consecutive qualifying consumer cancellations.',p.id)
      on conflict(user_id) where active and reason='cancellation' do nothing returning * into restriction;
      if restriction.id is not null then
-      if p.cancellation_fine_minor is not null then insert into private.obligations(consumer_id,restriction_id,purpose,amount_minor,fee_basis_points) values(u,restriction.id,'fine',p.cancellation_fine_minor,0); end if;
+      if p.cancellation_fine_minor is not null then insert into private.obligations(consumer_id,restriction_id,purpose,amount_minor,fee_basis_points,payment_mode) values(u,restriction.id,'fine',p.cancellation_fine_minor,0,'gateway'); end if;
       perform private.notify(u,'restriction','restriction',restriction.id,'New bookings restricted','Pay the configured fine or submit an appeal for administrator review.');
       perform private.audit_event(u,'restriction.created','restriction',restriction.id);
      end if;
@@ -720,10 +927,13 @@ begin
   insert into private.obligations(consumer_id,provider_id,booking_id,purpose,amount_minor,fee_basis_points,payment_mode)
   values(b.consumer_id,b.provider_id,b.id,'service',b.amount_minor,0,'direct') on conflict(booking_id) do nothing;
   select * into o from private.obligations where booking_id=b.id for update;
+  if o.payment_mode='gateway' then
+   raise exception 'HISTORICAL_GATEWAY_PAYMENT: Historical gateway-settled obligations are read-only and cannot be changed through direct payment confirmation.';
+  end if;
   if u=b.consumer_id then
-   update private.obligations set payment_mode='direct',consumer_confirmed=(data->>'confirmed')::boolean,consumer_confirmed_at=now(),consumer_confirmed_by=u,consumer_payment_note=coalesce(note,consumer_payment_note) where id=o.id returning * into o;
+   update private.obligations set consumer_confirmed=(data->>'confirmed')::boolean,consumer_confirmed_at=now(),consumer_confirmed_by=u,consumer_payment_note=coalesce(note,consumer_payment_note) where id=o.id returning * into o;
   else
-   update private.obligations set payment_mode='direct',provider_confirmed=(data->>'confirmed')::boolean,provider_confirmed_at=now(),provider_confirmed_by=u,provider_payment_note=coalesce(note,provider_payment_note) where id=o.id returning * into o;
+   update private.obligations set provider_confirmed=(data->>'confirmed')::boolean,provider_confirmed_at=now(),provider_confirmed_by=u,provider_payment_note=coalesce(note,provider_payment_note) where id=o.id returning * into o;
   end if;
   if o.consumer_confirmed is true and o.provider_confirmed is true then
    update private.obligations set status='paid',paid_at=coalesce(paid_at,now()) where id=o.id returning * into o;
@@ -889,7 +1099,16 @@ begin
   if restriction.id is null then raise exception 'RESTRICTION_NOT_FOUND: Review cancellation restrictions through an appeal.'; end if;
   update private.restrictions set active=false,cleared_at=now(),cleared_by=u where id=restriction.id;
   if restriction.reason='provider_suspension' then
-   update private.provider_applications set status=coalesce(previous_status,'draft'),previous_status=null,feedback=note,reviewed_by=u,updated_at=now() where user_id=restriction.user_id and status='suspended';
+   update private.provider_applications pa
+   set status=coalesce(
+    pa.previous_status,
+    (select r.status from private.provider_application_revisions r where r.application_id=pa.id and r.status<>'suspended' order by r.revision desc limit 1),
+    case when exists(select 1 from private.audit au where au.entity_type='provider' and au.entity_id=pa.id and au.action='provider.approved')
+          and not exists(select 1 from private.audit au where au.entity_type='provider' and au.entity_id=pa.id and au.action in ('provider.rejected','provider.changes_requested')
+           and au.created_at > coalesce((select max(au2.created_at) from private.audit au2 where au2.entity_type='provider' and au2.entity_id=pa.id and au2.action='provider.approved'),'-infinity'::timestamptz))
+         then 'approved' else 'draft' end
+   ),previous_status=null,feedback=note,reviewed_by=u,updated_at=now()
+   where pa.user_id=restriction.user_id and pa.status='suspended';
   end if;
   perform private.audit_event(u,'restriction.reinstate','restriction',restriction.id,jsonb_build_object('reason',note)); result:=jsonb_build_object('id',restriction.id);
  when 'exempt_cancellation' then
@@ -917,6 +1136,15 @@ begin
    if exists(select 1 from private.bookings where (consumer_id=u or provider_id=u) and status in ('checked_in','in_progress','completion_pending')) then
     raise exception 'ACTIVE_BOOKING_IN_PROGRESS: Complete or resolve active in-progress bookings before closing your account.';
    end if;
+   if exists(
+    select 1 from private.bookings bk
+    left join private.obligations o on o.booking_id=bk.id
+    where bk.status='completed' and (bk.consumer_id=u or bk.provider_id=u)
+     and coalesce(o.payment_mode,'direct')='direct'
+     and (o.id is null or (bk.consumer_id=u and o.consumer_confirmed is null) or (bk.provider_id=u and o.provider_confirmed is null))
+   ) then
+    raise exception 'PENDING_PAYMENT_CONFIRMATION: Submit your direct payment confirmation on completed bookings before closing your account.';
+   end if;
    for b in select * from private.bookings where (consumer_id=u or provider_id=u) and status in ('pending','confirmed') for update loop
     update private.bookings set status='cancelled',cancellation_actor=u,cancellation_reason='Account closure requested',strike_applied=false,updated_at=now() where id=b.id returning * into b;
     delete from private.reminders where booking_id=b.id;
@@ -929,7 +1157,7 @@ begin
  when 'data_request_decision' then
   perform private.require_admin(); decision:=data->>'status'; note:=private.check_text(data->>'reason',5,2000,'Retention decision');
   if decision not in ('held','completed') then raise exception 'INVALID_DECISION: Choose held or completed.'; end if;
-  declare dr private.data_requests; held_now boolean:=false;
+  declare dr private.data_requests; held_now boolean:=false; disp jsonb:=null; export_doc jsonb:=null; export_digest text:=null;
   begin
    select * into dr from private.data_requests where id=target for update;
    if dr.id is null then raise exception 'REQUEST_NOT_FOUND: This data request is unavailable.'; end if;
@@ -940,12 +1168,35 @@ begin
     end if;
     if not held_now then
      update private.profiles set display_name='Closed account',first_name=null,last_name=null,phone=null,cnic=null,gender=null,updated_at=now() where id=dr.user_id and account_state='closed';
+     update private.files set superseded_at=coalesce(superseded_at,now()) where owner_id=dr.user_id and removed_at is null and not private.retention_held('file',id);
     end if;
+    disp:=jsonb_build_object('anonymised',not held_now,'retention_held',held_now,'fulfilled_at',now());
+   elsif dr.kind='access' and decision='completed' then
+    export_doc:=jsonb_build_object(
+     'profile',(select to_jsonb(pr) from private.profiles pr where pr.id=dr.user_id),
+     'vehicles',coalesce((select jsonb_agg(to_jsonb(x)) from private.vehicles x where x.user_id=dr.user_id),'[]'::jsonb),
+     'bookings',coalesce((select jsonb_agg(private.booking_json(x,dr.user_id)) from private.bookings x where x.consumer_id=dr.user_id or x.provider_id=dr.user_id),'[]'::jsonb),
+     'obligations',coalesce((select jsonb_agg(to_jsonb(x)-'fee_basis_points') from private.obligations x where x.consumer_id=dr.user_id or x.provider_id=dr.user_id),'[]'::jsonb),
+     'payments',coalesce((select jsonb_agg(to_jsonb(x)-'evidence_digest'-'checkout') from private.payment_attempts x where x.consumer_id=dr.user_id),'[]'::jsonb),
+     'provider_application',(select to_jsonb(x) from private.provider_applications x where x.user_id=dr.user_id),
+     'reviews',coalesce((select jsonb_agg(to_jsonb(x)) from private.reviews x where x.consumer_id=dr.user_id),'[]'::jsonb),
+     'messages',coalesce((select jsonb_agg(to_jsonb(x)) from private.messages x join private.conversations c on c.id=x.conversation_id where x.sender_id=dr.user_id and private.conversation_accessible(c)),'[]'::jsonb));
+    export_digest:=encode(extensions.digest(convert_to(export_doc::text,'UTF8'),'sha256'),'hex');
+    disp:=jsonb_build_object(
+     'export_sha256',export_digest,
+     'fulfilled_at',now(),
+     'record_counts',jsonb_build_object(
+      'vehicles',jsonb_array_length(export_doc->'vehicles'),
+      'bookings',jsonb_array_length(export_doc->'bookings'),
+      'obligations',jsonb_array_length(export_doc->'obligations'),
+      'payments',jsonb_array_length(export_doc->'payments'),
+      'reviews',jsonb_array_length(export_doc->'reviews'),
+      'messages',jsonb_array_length(export_doc->'messages')));
    end if;
-   update private.data_requests set status=decision,reason=note,completed_at=case when decision='completed' then now() else null end where id=dr.id;
-   perform private.audit_event(u,'data_request.'||decision,'data_request',dr.id,jsonb_build_object('kind',dr.kind,'user_id',dr.user_id,'retention_held',held_now,'reason',note));
+   update private.data_requests set status=decision,reason=note,disposition=coalesce(disp,disposition),completed_at=case when decision='completed' then now() else null end where id=dr.id;
+   perform private.audit_event(u,'data_request.'||decision,'data_request',dr.id,jsonb_build_object('kind',dr.kind,'user_id',dr.user_id,'retention_held',held_now,'reason',note,'disposition',disp));
+   result:=jsonb_build_object('id',target,'status',decision,'disposition',disp);
   end;
-  result:=jsonb_build_object('id',target,'status',decision);
  when 'remove_file' then
   select * into f from private.files where id=target and owner_id=u and removed_at is null for update;
   if f.id is null or not private.owns_entity(u,f.entity_type,f.entity_id) then raise exception 'FILE_LOCKED: Submitted evidence cannot be removed.'; end if;
@@ -1052,9 +1303,23 @@ begin
   perform private.audit_event(null,'payment.verified_'||state,'payment',a.id,jsonb_build_object('reference',a.reference,'environment',a.environment,'evidence_digest',a.evidence_digest)); result:=to_jsonb(a)-'checkout';
  when 'file_exists' then
   target:=(data->>'file_id')::uuid;
+  perform pg_advisory_xact_lock(hashtextextended(target::text,2));
   select jsonb_build_object('exists',exists(select 1 from private.files where id=target and removed_at is null)) into result;
+ when 'abort_file_upload' then
+  target:=(data->>'file_id')::uuid;
+  perform pg_advisory_xact_lock(hashtextextended(target::text,2));
+  if exists(select 1 from private.files where id=target and removed_at is null) then
+   result:=jsonb_build_object('should_delete',false,'recorded',true);
+  else
+   insert into private.aborted_uploads(file_id) values(target) on conflict(file_id) do nothing;
+   result:=jsonb_build_object('should_delete',true,'recorded',false);
+  end if;
  when 'record_file' then
   target:=(data->>'file_id')::uuid;
+  perform pg_advisory_xact_lock(hashtextextended(target::text,2));
+  if exists(select 1 from private.aborted_uploads where file_id=target) then
+   raise exception 'UPLOAD_ABORTED: This upload was aborted during reconciliation and must be retried.';
+  end if;
   select * into f from private.files where id=target;
   if f.id is not null then return to_jsonb(f)-'path'; end if;
   if not private.owns_entity((data->>'owner_id')::uuid,data->>'entity_type',(data->>'entity_id')::uuid) or
@@ -1070,6 +1335,14 @@ begin
   leased as(update private.push_outbox set state='leased',lease_until=now()+interval '2 minutes',attempts=attempts+1 where id in(select id from candidates) returning *)
   select coalesce(jsonb_agg(to_jsonb(o)||jsonb_build_object('event',to_jsonb(e),'tokens',coalesce((select jsonb_agg(t.token) from private.device_tokens t where t.user_id=e.user_id and not(t.token=any(o.delivered_tokens))),'[]'::jsonb),'push_enabled',p.push_enabled)),'[]'::jsonb) into result
   from leased o join public.pnc_events e on e.id=o.event_id join private.profiles p on p.id=e.user_id;
+ when 'record_push_token_delivered' then
+  update private.push_outbox
+  set delivered_tokens=case
+   when coalesce(data->>'token','')<>'' and not((data->>'token')=any(delivered_tokens))
+   then array_append(delivered_tokens,data->>'token')
+   else delivered_tokens end
+  where id=target and state='leased';
+  result:=jsonb_build_object('saved',found);
  when 'finish_push' then
   update private.push_outbox set
    delivered_tokens=case when data ? 'delivered_tokens' and jsonb_typeof(data->'delivered_tokens')='array'
@@ -1101,6 +1374,7 @@ begin
   -- Cache entries are kept seven days; clients retain command IDs and never
   -- retry a very old command silently. Business uniqueness constraints remain.
   delete from private.request_cache where created_at<now()-interval '7 days';
+  delete from private.aborted_uploads where aborted_at<now()-interval '7 days';
   select * into p from private.policy_versions where approved and effective_at<=now() order by effective_at desc,revision desc limit 1;
   if p.id is not null then
    delete from private.messages m where created_at<now()-(p.chat_retention_days*interval '1 day') and not private.retention_held('message',m.id);
@@ -1110,9 +1384,16 @@ begin
    delete from public.pnc_events ev where ev.created_at<now()-(p.record_retention_days*interval '1 day') and not exists(select 1 from private.push_outbox po where po.event_id=ev.id);
    for event in select id from private.profiles pr where pr.account_state='closed' and pr.display_name<>'Closed account' and pr.updated_at<now()-(p.record_retention_days*interval '1 day') and not private.retention_held('account',pr.id) loop
     update private.profiles set display_name='Closed account',first_name=null,last_name=null,phone=null,cnic=null,gender=null,updated_at=now() where id=event.id;
-    update private.files set superseded_at=coalesce(superseded_at,now()) where owner_id=event.id and removed_at is null and not private.retention_held('file',id);
     perform private.audit_event(null,'account.retention_anonymised','account',event.id,jsonb_build_object('record_retention_days',p.record_retention_days));
    end loop;
+   update private.files f
+   set superseded_at=coalesce(f.superseded_at,now())
+   from private.profiles pr
+   where f.owner_id=pr.id and pr.account_state='closed'
+    and pr.updated_at<now()-(p.record_retention_days*interval '1 day')
+    and f.removed_at is null and f.superseded_at is null
+    and not private.retention_held('account',pr.id)
+    and not private.retention_held('file',f.id);
   end if;
   result:=jsonb_build_object('completed',true,'at',now());
  when 'files_to_purge' then
@@ -1120,10 +1401,12 @@ begin
   select * into p from private.policy_versions where approved and effective_at<=now() order by effective_at desc,revision desc limit 1;
   with eligible as (
    select f.id from private.files f
-   where p.id is not null and f.superseded_at<now()-(p.verification_retention_days*interval '1 day') and f.removed_at is null
+   where (
+     (f.removed_at is not null and f.storage_removed_at is null)
+     or (p.id is not null and f.superseded_at<now()-(p.verification_retention_days*interval '1 day') and f.removed_at is null and not private.retention_held('file',f.id))
+    )
     and (f.purge_claimed_at is null or f.purge_claimed_at<now()-interval '15 minutes')
-    and not private.retention_held('file',f.id)
-   order by f.superseded_at,f.id limit 50 for update skip locked
+   order by f.removed_at nulls last,f.superseded_at,f.id limit 50 for update skip locked
   ), claimed as (
    update private.files f set purge_claimed_at=now() from eligible e where f.id=e.id returning f.id,f.path
   )
@@ -1131,17 +1414,20 @@ begin
  when 'file_purge_check' then
   perform pg_advisory_xact_lock(hashtextextended('pnc:retention_purge',0));
   select * into f from private.files where id=target for update;
-  if f.id is not null and f.removed_at is null and f.purge_claimed_at is not null and not private.retention_held('file',f.id) then
+  if f.id is not null and f.removed_at is not null and f.storage_removed_at is null then
+   result:=jsonb_build_object('eligible',true,'id',f.id,'path',f.path);
+  elsif f.id is not null and f.removed_at is null and f.purge_claimed_at is not null and not private.retention_held('file',f.id) then
+   update private.files set removed_at=now() where id=f.id;
    result:=jsonb_build_object('eligible',true,'id',f.id,'path',f.path);
   else
    update private.files set purge_claimed_at=null where id=target and removed_at is null;
    result:=jsonb_build_object('eligible',false,'id',target);
   end if;
  when 'file_purge_failed' then
-  update private.files set purge_claimed_at=null where id=target and removed_at is null;
+  update private.files set purge_claimed_at=null where id=target and storage_removed_at is null;
   result:=jsonb_build_object('released',true);
  when 'file_purged' then
-  update private.files set removed_at=now(),purge_claimed_at=null where id=target and superseded_at is not null and removed_at is null;
+  update private.files set removed_at=coalesce(removed_at,now()),storage_removed_at=now(),purge_claimed_at=null where id=target and (superseded_at is not null or removed_at is not null) and storage_removed_at is null;
   result:=jsonb_build_object('removed',found);
  when 'close_account' then
   target:=(data->>'user_id')::uuid;
@@ -1175,7 +1461,7 @@ begin
  end case; return coalesce(result,'null'::jsonb);
 end $$;
 
--- 10. Revoke direct execution of internal helpers
+-- 11. Revoke direct execution of internal helpers
 revoke all on function private.auth_profile_created() from public,anon,authenticated;
 revoke all on function private.direct_payment_status(boolean,boolean) from public,anon,authenticated;
 revoke all on function private.retention_context(text,uuid) from public,anon,authenticated;
@@ -1184,11 +1470,12 @@ grant execute on function private.pnc_read(text,jsonb) to authenticated;
 grant execute on function private.pnc_mutate(text,jsonb,uuid) to authenticated;
 grant execute on function private.pnc_system(text,jsonb) to service_role;
 
--- 11. Append direct-payment policy version with independent terms/privacy versions (2026-12-02) if latest uses older versions
-do $$
+-- 12. Append direct-payment policy version with independent terms/privacy versions (2026-12-02)
+-- based ONLY on the currently effective approved policy (effective_at <= now())
+do 
 declare latest private.policy_versions;
 begin
- select * into latest from private.policy_versions where approved order by effective_at desc, revision desc limit 1;
+ select * into latest from private.policy_versions where approved and effective_at <= now() order by effective_at desc, revision desc limit 1;
  if latest.id is null or latest.terms_version <> '2026-12-02' or latest.privacy_version <> '2026-12-02' then
   insert into private.policy_versions(
    approved,fee_basis_points,cancellation_fine_minor,hold_minutes,holds_enabled,
@@ -1203,5 +1490,5 @@ begin
    'Updated terms (2026-12-02), privacy notice (2026-12-02), and direct-payment participant confirmation baseline.'
   );
  end if;
-end $$;
+end ;
 commit;

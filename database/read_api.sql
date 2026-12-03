@@ -83,7 +83,7 @@ begin
    'appeals',coalesce((select jsonb_agg(to_jsonb(a)||jsonb_build_object('files',coalesce((select jsonb_agg(to_jsonb(f)-'path') from private.files f where f.entity_type='appeal' and f.entity_id=a.id and f.removed_at is null and f.superseded_at is null),'[]'::jsonb)) order by created_at desc) from private.appeals a where a.restriction_id=r.id),'[]'::jsonb)) order by r.created_at desc),'[]'::jsonb) into result from private.restrictions r where r.user_id=u;
  when 'obligations' then
   select coalesce(jsonb_agg(to_jsonb(x)-'fee_basis_points'||jsonb_build_object(
-   'confirmation_status',private.direct_payment_status(x.consumer_confirmed,x.provider_confirmed),
+   'confirmation_status',case when x.purpose='service' and x.payment_mode='direct' then private.direct_payment_status(x.consumer_confirmed,x.provider_confirmed) else null end,
    'provider_name',(select display_name from private.profiles where id=x.provider_id),
    'listing_title',(select b.snapshot->'listing'->>'title' from private.bookings b where b.id=x.booking_id),
    'starts_at',(select b.starts_at from private.bookings b where b.id=x.booking_id),
@@ -112,7 +112,7 @@ begin
    'pending_listings',(select count(*) from private.listing_revisions r join private.listings l on l.id=r.listing_id where l.owner_id=u and r.status='pending'));
  when 'earnings_export' then
   result:=jsonb_build_object('entries',coalesce((select jsonb_agg(private.earning_json(e)) from private.earnings e where e.provider_id=u),'[]'::jsonb),
-   'direct_payments',coalesce((select jsonb_agg(to_jsonb(o)||jsonb_build_object('confirmation_status',private.direct_payment_status(o.consumer_confirmed,o.provider_confirmed),'consumer_name',(select display_name from private.profiles where id=o.consumer_id),'listing_title',(select b.snapshot->'listing'->>'title' from private.bookings b where b.id=o.booking_id))) from private.obligations o where o.provider_id=u and o.purpose='service'),'[]'::jsonb),
+   'direct_payments',coalesce((select jsonb_agg(to_jsonb(o)||jsonb_build_object('confirmation_status',private.direct_payment_status(o.consumer_confirmed,o.provider_confirmed),'consumer_name',(select display_name from private.profiles where id=o.consumer_id),'listing_title',(select b.snapshot->'listing'->>'title' from private.bookings b where b.id=o.booking_id))) from private.obligations o where o.provider_id=u and o.purpose='service' and o.payment_mode='direct'),'[]'::jsonb),
    'settlements',coalesce((select jsonb_agg(to_jsonb(s)) from private.settlements s where s.provider_id=u),'[]'::jsonb),'adjustments',coalesce((select jsonb_agg(to_jsonb(a)) from private.adjustments a join private.earnings e on e.id=a.earning_id where e.provider_id=u),'[]'::jsonb));
  when 'admin_settlement_context' then
   perform private.require_admin();target:=(data->>'provider_id')::uuid;
@@ -121,11 +121,11 @@ begin
   select jsonb_build_object(
    'gross_minor',coalesce(sum(gross_minor) filter(where not reversed),0),'fee_minor',coalesce(sum(fee_minor) filter(where not reversed),0),'net_minor',coalesce(sum(net_minor) filter(where not reversed),0),
    'settled_minor',coalesce((select sum(amount_minor) from private.settlements where provider_id=u and status='settled'),0),
-   'agreed_total_minor',coalesce((select sum(amount_minor) from private.obligations where provider_id=u and purpose='service'),0),
-   'confirmed_by_both_minor',coalesce((select sum(amount_minor) from private.obligations where provider_id=u and purpose='service' and consumer_confirmed is true and provider_confirmed is true),0),
-   'awaiting_confirmation_minor',coalesce((select sum(amount_minor) from private.obligations where provider_id=u and purpose='service' and not(consumer_confirmed is true and provider_confirmed is true)),0),
-   'disagreement_count',(select count(*) from private.obligations where provider_id=u and purpose='service' and private.direct_payment_status(consumer_confirmed,provider_confirmed)='disagreement'),
-   'direct_payments_total',(select count(*) from private.obligations where provider_id=u and purpose='service'),
+   'agreed_total_minor',coalesce((select sum(amount_minor) from private.obligations where provider_id=u and purpose='service' and payment_mode='direct'),0),
+   'confirmed_by_both_minor',coalesce((select sum(amount_minor) from private.obligations where provider_id=u and purpose='service' and payment_mode='direct' and consumer_confirmed is true and provider_confirmed is true),0),
+   'awaiting_confirmation_minor',coalesce((select sum(amount_minor) from private.obligations where provider_id=u and purpose='service' and payment_mode='direct' and not(consumer_confirmed is true and provider_confirmed is true)),0),
+   'disagreement_count',(select count(*) from private.obligations where provider_id=u and purpose='service' and payment_mode='direct' and private.direct_payment_status(consumer_confirmed,provider_confirmed)='disagreement'),
+   'direct_payments_total',(select count(*) from private.obligations where provider_id=u and purpose='service' and payment_mode='direct'),
    'direct_payments',coalesce((select jsonb_agg(to_jsonb(x)||jsonb_build_object(
      'confirmation_status',private.direct_payment_status(x.consumer_confirmed,x.provider_confirmed),
      'consumer_name',(select display_name from private.profiles where id=x.consumer_id),
@@ -133,7 +133,7 @@ begin
      'starts_at',(select b.starts_at from private.bookings b where b.id=x.booking_id),
      'ends_at',(select b.ends_at from private.bookings b where b.id=x.booking_id),
      'completed_at',(select b.completed_at from private.bookings b where b.id=x.booking_id)) order by x.created_at desc)
-    from (select * from private.obligations where provider_id=u and purpose='service' order by created_at desc limit lim offset off) x),'[]'::jsonb),
+    from (select * from private.obligations where provider_id=u and purpose='service' and payment_mode='direct' order by created_at desc limit lim offset off) x),'[]'::jsonb),
    'entries',coalesce((select jsonb_agg(private.earning_json(x)) from (select * from private.earnings where provider_id=u order by created_at desc limit lim offset off) x),'[]'::jsonb),
    'settlements',coalesce((select jsonb_agg(to_jsonb(s) order by created_at desc) from private.settlements s where s.provider_id=u),'[]'::jsonb)) into result from private.earnings where provider_id=u;
  when 'conversations' then

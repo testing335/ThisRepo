@@ -11,6 +11,7 @@ import 'package:park_n_charge/core/theme.dart';
 import 'package:park_n_charge/data/places_service.dart';
 import 'package:park_n_charge/features/account.dart';
 import 'package:park_n_charge/features/booking_request.dart';
+import 'package:park_n_charge/features/explore.dart';
 import 'package:park_n_charge/features/messages.dart';
 import 'package:park_n_charge/features/payments.dart';
 import 'package:park_n_charge/features/plan_route.dart';
@@ -26,9 +27,15 @@ class _AuditApi extends journey.JourneyApi {
   int uploadCalls = 0;
   int revisedQuoteAmountMinor = 72000; // Price bumped from 30000/hr -> 72000
   bool failNextChatSend = false;
+  bool failNextBookingRequest = false;
+  bool failCorridorSearch = false;
+  Duration quoteLifetime = const Duration(minutes: 2);
   bool actingAsConsumer = true;
   final List<Map<String, dynamic>> capturedCommands = [];
   final List<Json> directPaymentRows = [];
+  Json? listingOverride;
+  Json? paymentContextOverride;
+  List<Json>? obligationsOverride;
   Json activeObligation = {
     'id': '99999999-9999-4999-8999-999999999999',
     'booking_id': journey.bookingId,
@@ -47,6 +54,18 @@ class _AuditApi extends journey.JourneyApi {
   @override
   Future<dynamic> read(String action, [Json data = const {}]) async {
     requests.add({'action': action, ...data});
+    if (action == 'search' && failCorridorSearch) {
+      throw Exception('Network unreachable');
+    }
+    if (action == 'listing' && listingOverride != null) {
+      return listingOverride;
+    }
+    if (action == 'obligations' && obligationsOverride != null) {
+      return obligationsOverride;
+    }
+    if (action == 'payment_context' && paymentContextOverride != null) {
+      return paymentContextOverride;
+    }
     if (action == 'vehicles') {
       return [
         {
@@ -183,7 +202,7 @@ class _AuditApi extends journey.JourneyApi {
         'amount_minor': revisedQuoteAmountMinor,
         'expires_at': DateTime.now()
             .toUtc()
-            .add(const Duration(minutes: 2))
+            .add(quoteLifetime)
             .toIso8601String(),
         'snapshot': {
           'listing': journey.demoListing,
@@ -196,6 +215,10 @@ class _AuditApi extends journey.JourneyApi {
       };
     }
     if (action == 'request_booking') {
+      if (failNextBookingRequest) {
+        failNextBookingRequest = false;
+        throw Exception('SocketException: connection dropped after commit');
+      }
       return journey.bookingFixture('pending');
     }
     if (action == 'confirm_direct_payment') {
@@ -601,6 +624,205 @@ void main() {
         find.textContaining(RegExp(r'(Closed on|Scheduled opening)')),
         findsWidgets,
       );
+    },
+  );
+
+  testWidgets(
+    'Recheck #11: QuotePage never silently substitutes vehicles.first when initialVehicleId is missing',
+    (tester) async {
+      final api = _AuditApi();
+      final controller = AppController(api);
+      controller.profile = {'id': journey.consumerId, 'display_name': 'Zain Ali'};
+      await tester.pumpWidget(
+        _wrapApp(
+          controller,
+          const QuotePage(
+            listing: journey.demoListing,
+            initialVehicleId: '99999999-9999-4999-8999-999999999999',
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Selected vehicle not found'), findsOneWidget);
+      expect(find.text('Honda Civic'), findsNothing);
+      final quoteBtn = tester.widget<FilledButton>(
+        find.descendant(
+          of: find.byKey(const ValueKey('get-confirmed-quote-btn')),
+          matching: find.byType(FilledButton),
+        ),
+      );
+      expect(quoteBtn.onPressed, isNull);
+    },
+  );
+
+  testWidgets(
+    'Recheck #16: QuotePage preserves booking requestId for uncertain retry even after quote expiry',
+    (tester) async {
+      final api = _AuditApi()
+        ..quoteLifetime = const Duration(milliseconds: 600)
+        ..failNextBookingRequest = true;
+      final controller = AppController(api);
+      controller.profile = {'id': journey.consumerId, 'display_name': 'Zain Ali'};
+      await tester.pumpWidget(
+        _wrapApp(
+          controller,
+          const QuotePage(
+            listing: journey.demoListing,
+            initialVehicleId: '22222222-2222-4222-8222-222222222222',
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const ValueKey('get-confirmed-quote-btn')));
+      await tester.pumpAndSettle();
+      final acceptBox = find.byKey(const ValueKey('accept-server-quote-checkbox'));
+      await tester.drag(find.byType(ListView), const Offset(0, -450));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(acceptBox);
+      await tester.pumpAndSettle();
+      await tester.tap(acceptBox);
+      await tester.pumpAndSettle();
+
+      // Submit request_booking -> throws uncertain transport error
+      await tester.tap(find.byKey(const ValueKey('send-booking-request-btn')));
+      await tester.pumpAndSettle();
+
+      // Wait past quote expiry (600ms) so quoteActive becomes false
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pumpAndSettle();
+
+      // Must still offer recovery with the EXACT SAME requestId instead of regenerating a new quote
+      final retryBtn = find.byKey(const ValueKey('retry-uncertain-booking-btn'));
+      expect(retryBtn, findsOneWidget);
+      await tester.tap(retryBtn);
+      await tester.pumpAndSettle();
+
+      final bookingCmds = api.capturedCommands
+          .where((m) => m['action'] == 'request_booking')
+          .toList();
+      expect(bookingCmds.length, 2);
+      expect(bookingCmds[0]['requestId'], isNotNull);
+      expect(bookingCmds[1]['requestId'], bookingCmds[0]['requestId']);
+      expect(bookingCmds[1]['data']['quote_id'], bookingCmds[0]['data']['quote_id']);
+    },
+  );
+
+  testWidgets(
+    'Recheck #12/#17/#18: PlanRoutePage sends starts_at, ends_at, max_hourly_minor and surfaces search error',
+    (tester) async {
+      final api = _AuditApi()..failCorridorSearch = true;
+      final controller = AppController(api);
+      controller.profile = {'id': journey.consumerId, 'display_name': 'Zain Ali'};
+      controller.bookingFlow.maxHourlyMinor = 45000;
+      controller.bookingFlow.selectedVehicleId = '22222222-2222-4222-8222-222222222222';
+      controller.bookingFlow.durationMinutes = 90;
+
+      await tester.pumpWidget(
+        _wrapApp(
+          controller,
+          PlanRoutePage(routeLoader: (pts) async => pts),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final searchReq = api.requests.lastWhere((r) => r['action'] == 'search');
+      expect(searchReq['starts_at'], isNotNull);
+      expect(searchReq['ends_at'], isNotNull);
+      expect(searchReq['max_hourly_minor'], 45000);
+      expect(searchReq['vehicle_id'], '22222222-2222-4222-8222-222222222222');
+
+      await tester.drag(find.byType(ListView), const Offset(0, -300));
+      await tester.pumpAndSettle();
+      expect(find.text('Could not load corridor hubs'), findsOneWidget);
+      expect(find.byKey(const ValueKey('plan-route-retry-hubs')), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'Recheck #62: ListingPage displays closed/blocked status when open_for_interval is false',
+    (tester) async {
+      final api = _AuditApi()
+        ..listingOverride = {
+          ...journey.demoListing,
+          'resources': [
+            {
+              'id': 'ch-closed',
+              'label': 'Fast Charger 1',
+              'kind': 'charging',
+              'connector': 'CCS2',
+              'power_kw': 22,
+              'capacity': 2,
+              'remaining_capacity': 2,
+              'open_for_interval': false,
+            },
+          ],
+        };
+      final controller = AppController(api);
+      controller.profile = {'id': journey.consumerId, 'display_name': 'Zain Ali'};
+      await tester.pumpWidget(
+        _wrapApp(
+          controller,
+          const ListingPage(id: '33333333-3333-4333-8333-333333333333'),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Closed or blocked for chosen window'), findsOneWidget);
+      expect(find.textContaining('slots remaining for chosen window'), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'Recheck #66: Consumer AccountPage removes JazzCash & Easypaisa wording',
+    (tester) async {
+      final api = _AuditApi();
+      final controller = AppController(api);
+      controller.profile = {'id': journey.consumerId, 'display_name': 'Zain Ali'};
+      await tester.pumpWidget(_wrapApp(controller, const AccountPage()));
+      await tester.pumpAndSettle();
+
+      expect(find.textContaining('JazzCash'), findsNothing);
+      expect(find.textContaining('Easypaisa'), findsNothing);
+      expect(find.text('Direct payment confirmations & records'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'Recheck Fine UI: PaymentsPage and PaymentPage do not describe cancellation fines as booking confirmations',
+    (tester) async {
+      final fineRow = {
+        'id': '55555555-5555-4555-8555-555555555555',
+        'consumer_id': journey.consumerId,
+        'purpose': 'fine',
+        'payment_mode': 'gateway',
+        'amount_minor': 20000,
+        'currency': 'PKR',
+        'status': 'due',
+        'confirmation_status': null,
+        'created_at': '2026-12-03T08:00:00Z',
+      };
+      final api = _AuditApi()
+        ..obligationsOverride = [fineRow]
+        ..paymentContextOverride = fineRow;
+      final controller = AppController(api);
+      controller.profile = {'id': journey.consumerId, 'display_name': 'Zain Ali'};
+
+      await tester.pumpWidget(_wrapApp(controller, const PaymentsPage()));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Cancellation fine ·'), findsWidgets);
+      expect(find.textContaining('Awaiting confirmations'), findsNothing);
+
+      await tester.pumpWidget(
+        _wrapApp(
+          controller,
+          const PaymentPage(obligationId: '55555555-5555-4555-8555-555555555555'),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Cancellation fine'), findsOneWidget);
+      expect(find.text('Completed ✓'), findsNothing);
+      expect(find.byType(DirectPaymentConfirmationCard), findsNothing);
     },
   );
 }

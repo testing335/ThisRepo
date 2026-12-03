@@ -9,8 +9,10 @@ export async function remote(url, options={}, timeout=15000) {
   const timer=setTimeout(()=>controller.abort(),timeout);
   try {
     const response=await fetch(url,{...options,signal:controller.signal,redirect:'error'});
-    // Keep the abort deadline active while reading the full response body (#49).
-    const bodyText=await response.text();
+    // Keep the abort deadline active while reading the full response body (#49),
+    // and preserve null bodies for null-body HTTP statuses (101, 204, 205, 304).
+    const nullBody=[101,204,205,304].includes(response.status);
+    const bodyText=nullBody?null:await response.text();
     const headers=new Headers(response.headers);
     return new Response(bodyText,{status:response.status,statusText:response.statusText,headers});
   } finally {

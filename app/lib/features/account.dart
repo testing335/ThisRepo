@@ -163,7 +163,7 @@ class AccountPage extends StatelessWidget {
                 _ProfileRow(
                   icon: Icons.account_balance_wallet_outlined,
                   title: 'Payments & receipts',
-                  subtitle: 'JazzCash & Easypaisa history',
+                  subtitle: 'Direct payment confirmations & records',
                   onTap: () => openPage<void>(context, const PaymentsPage()),
                 ),
                 Divider(height: 1, indent: 56, color: accent.hairline),

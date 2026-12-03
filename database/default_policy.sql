@@ -16,7 +16,7 @@ begin
    'Direct-payment baseline authorised on 2026-12-02. Consumers pay providers directly after completion and both confirm independently. Later changes are versioned.')
   returning * into seeded;
   perform private.audit_event(null,'policy.initial_defaults_authorised','policy',seeded.id,
-   jsonb_build_object('revision',seeded.revision,'fee_basis_points',500,'cancellation_fine_minor',20000,'approval_source','service-owner instruction 2026-10-07'));
+   jsonb_build_object('revision',seeded.revision,'fee_basis_points',0,'cancellation_fine_minor',20000,'approval_source','service-owner instruction 2026-12-02'));
  end if;
 end $$;
 commit;

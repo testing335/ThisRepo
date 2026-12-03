@@ -43,6 +43,26 @@ class _QuotePageState extends State<QuotePage> {
   Json? _serverQuote;
   String _bookingRequestId = newId();
   bool _quoteAccepted = false;
+  String? _pendingSubmissionQuoteId;
+  bool _bookingAttemptUncertain = false;
+
+  static const _deterministicBookingErrors = {
+    'QUOTE_EXPIRED',
+    'SLOT_UNAVAILABLE',
+    'BOOKING_RESTRICTED',
+    'LISTING_CHANGED',
+    'LISTING_UNAVAILABLE',
+    'OUTSIDE_AVAILABILITY',
+    'VEHICLE_INCOMPATIBLE',
+    'CONNECTOR_INCOMPATIBLE',
+    'UNPAID_SERVICE',
+    'INVALID_INTERVAL',
+  };
+
+  bool _isDeterministicBookingError(Object error) {
+    final s = '$error';
+    return _deterministicBookingErrors.any(s.contains);
+  }
 
   @override
   void initState() {
@@ -59,6 +79,8 @@ class _QuotePageState extends State<QuotePage> {
     _serverQuote = null;
     _quoteAccepted = false;
     _bookingRequestId = newId();
+    _pendingSubmissionQuoteId = null;
+    _bookingAttemptUncertain = false;
   }
 
   DateTime get _end => _start.add(Duration(minutes: _durationMinutes));
@@ -245,17 +267,25 @@ class _QuotePageState extends State<QuotePage> {
       body: SafeArea(
         child: QueryView(
           action: 'vehicles',
+          data: const {'limit': 50, 'offset': 0},
           builder: (context, value) {
             final vehicles = records(value);
-            if (_vehicleId == null && vehicles.isNotEmpty) {
+            if (_vehicleId == null &&
+                widget.initialVehicleId == null &&
+                vehicles.isNotEmpty) {
               _vehicleId = '${vehicles.first['id']}';
             }
-            final activeVehicle = vehicles.isEmpty
-                ? null
-                : vehicles.firstWhere(
-                    (v) => '${v['id']}' == _vehicleId,
-                    orElse: () => vehicles.first,
-                  );
+            Json? activeVehicle;
+            if (_vehicleId != null) {
+              for (final v in vehicles) {
+                if ('${v['id']}' == _vehicleId) {
+                  activeVehicle = v;
+                  break;
+                }
+              }
+            }
+            final missingSelectedVehicle =
+                _vehicleId != null && activeVehicle == null && vehicles.isNotEmpty;
 
             return Column(
               children: [
@@ -441,11 +471,15 @@ class _QuotePageState extends State<QuotePage> {
                                             CrossAxisAlignment.start,
                                         children: [
                                           Text(
-                                            'Add your vehicle',
+                                            missingSelectedVehicle
+                                                ? 'Selected vehicle not found'
+                                                : 'Add your vehicle',
                                             style: t.textTheme.titleSmall,
                                           ),
                                           Text(
-                                            'Required to verify fit & connector',
+                                            missingSelectedVehicle
+                                                ? 'Choose a vehicle from your garage before quoting'
+                                                : 'Required to verify fit & connector',
                                             style: t.textTheme.bodySmall,
                                           ),
                                         ],
@@ -649,7 +683,58 @@ class _QuotePageState extends State<QuotePage> {
                     mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      if (!quoteActive)
+                      if (_bookingAttemptUncertain &&
+                          _pendingSubmissionQuoteId != null) ...[
+                        const Info(
+                          'Your previous booking request lost connection before confirming. Check or retry that exact request first so a duplicate booking is not created.',
+                          warning: true,
+                        ),
+                        const SizedBox(height: 8),
+                        TaskButton(
+                          key: const ValueKey('retry-uncertain-booking-btn'),
+                          label: 'Check / retry previous booking request',
+                          enabled: !c.restricted,
+                          task: (_) async {
+                            try {
+                              final booking = object(
+                                await c.api.command(
+                                  'request_booking',
+                                  {'quote_id': _pendingSubmissionQuoteId},
+                                  requestId: _bookingRequestId,
+                                ),
+                              );
+                              if (mounted) {
+                                setState(() {
+                                  _bookingAttemptUncertain = false;
+                                  _pendingSubmissionQuoteId = null;
+                                });
+                              }
+                              c.changed();
+                              if (context.mounted) {
+                                await Navigator.of(context)
+                                    .pushReplacement<void, void>(
+                                  MaterialPageRoute<void>(
+                                    builder: (_) =>
+                                        BookingPage(id: '${booking['id']}'),
+                                  ),
+                                );
+                              }
+                            } catch (error) {
+                              if (_isDeterministicBookingError(error) &&
+                                  mounted) {
+                                setState(_invalidateQuote);
+                              }
+                              rethrow;
+                            }
+                          },
+                        ),
+                        const SizedBox(height: 6),
+                        TextButton(
+                          key: const ValueKey('discard-uncertain-booking-btn'),
+                          onPressed: () => setState(_invalidateQuote),
+                          child: const Text('Start a new quote'),
+                        ),
+                      ] else if (!quoteActive)
                         TaskButton(
                           key: const ValueKey('get-confirmed-quote-btn'),
                           label: 'Get confirmed quote',
@@ -671,6 +756,8 @@ class _QuotePageState extends State<QuotePage> {
                                 _serverQuote = q;
                                 _quoteAccepted = false;
                                 _bookingRequestId = newId();
+                                _pendingSubmissionQuoteId = null;
+                                _bookingAttemptUncertain = false;
                               });
                             }
                           },
@@ -681,23 +768,47 @@ class _QuotePageState extends State<QuotePage> {
                           label: 'Confirm & send booking request',
                           enabled: _quoteAccepted && !c.restricted,
                           task: (_) async {
-                            // Retain _bookingRequestId across uncertain retries so a committed booking is returned idempotently (#16).
-                            final booking = object(
-                              await c.api.command(
-                                'request_booking',
-                                {'quote_id': quote['id']},
-                                requestId: _bookingRequestId,
-                              ),
-                            );
-                            c.changed();
-                            if (context.mounted) {
-                              await Navigator.of(context)
-                                  .pushReplacement<void, void>(
-                                MaterialPageRoute<void>(
-                                  builder: (_) =>
-                                      BookingPage(id: '${booking['id']}'),
+                            // Retain _bookingRequestId + quoteId across uncertain failures even if quote.expires_at passes (#16).
+                            final qId = '${quote['id']}';
+                            try {
+                              final booking = object(
+                                await c.api.command(
+                                  'request_booking',
+                                  {'quote_id': qId},
+                                  requestId: _bookingRequestId,
                                 ),
                               );
+                              if (mounted) {
+                                setState(() {
+                                  _bookingAttemptUncertain = false;
+                                  _pendingSubmissionQuoteId = null;
+                                });
+                              }
+                              c.changed();
+                              if (context.mounted) {
+                                await Navigator.of(context)
+                                    .pushReplacement<void, void>(
+                                  MaterialPageRoute<void>(
+                                    builder: (_) =>
+                                        BookingPage(id: '${booking['id']}'),
+                                  ),
+                                );
+                              }
+                            } catch (error) {
+                              final deterministic =
+                                  _isDeterministicBookingError(error);
+                              if (mounted) {
+                                setState(() {
+                                  if (deterministic) {
+                                    _bookingAttemptUncertain = false;
+                                    _pendingSubmissionQuoteId = null;
+                                  } else {
+                                    _pendingSubmissionQuoteId = qId;
+                                    _bookingAttemptUncertain = true;
+                                  }
+                                });
+                              }
+                              rethrow;
                             }
                           },
                         ),

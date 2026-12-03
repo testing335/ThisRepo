@@ -28,14 +28,15 @@ serve(async (req, correlation)=>{
       const saved=await system('record_file',{file_id,owner_id:user.id,entity_type,entity_id,category,path,mime_type:mime,size_bytes:bytes.length,sha256:await sha256(bytes),scan_status:'clean'},correlation);
       return json(saved,201);
     } catch(error) {
-      // Reconcile by file_id before compensating deletion so a lost ACK after DB commit
-      // never deletes a referenced storage object (#57).
-      let recorded=false;
+      // Serialize abort/reconciliation under the file_id advisory lock (#57):
+      // if record_file already committed, preserve the object; otherwise record an
+      // abort tombstone so any in-flight record_file rolls back before Storage DELETE.
+      let shouldDelete=false;
       try {
-        const check=await system('file_exists',{file_id},correlation);
-        recorded=Boolean(check?.exists);
-      } catch(_) { recorded=true; }
-      if(!recorded) {
+        const abort=await system('abort_file_upload',{file_id},correlation);
+        shouldDelete=Boolean(abort?.should_delete);
+      } catch(_) { shouldDelete=false; }
+      if(shouldDelete) {
         const del=await remote(`${env('SUPABASE_URL')}/storage/v1/object/pnc-private`,{method:'DELETE',headers:{apikey:key,Authorization:`Bearer ${key}`,'Content-Type':'application/json'},body:JSON.stringify({prefixes:[path]})});
         if(!del.ok) console.error(JSON.stringify({correlation_id:correlation,code:'COMPENSATING_DELETE_FAILED',file_id}));
       }

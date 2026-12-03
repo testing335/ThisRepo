@@ -543,9 +543,11 @@ class _ListingPageState extends State<ListingPage> {
                                   isParking: false,
                                   title:
                                       '${ch['connector'] ?? 'EV'} · ${ch['power_kw'] ?? 22} kW',
-                                  subtitle: ch['remaining_capacity'] != null
-                                      ? '${whole(ch['remaining_capacity'])} of ${whole(ch['capacity'])} slots remaining for chosen window'
-                                      : 'Capacity: ${whole(ch['capacity'])} pooled ${whole(ch['capacity']) == 1 ? 'charger' : 'chargers'}',
+                                  subtitle: ch['open_for_interval'] == false
+                                      ? 'Closed or blocked for chosen window'
+                                      : ch['remaining_capacity'] != null
+                                          ? '${whole(ch['remaining_capacity'])} of ${whole(ch['capacity'])} slots remaining for chosen window'
+                                          : 'Capacity: ${whole(ch['capacity'])} pooled ${whole(ch['capacity']) == 1 ? 'charger' : 'chargers'}',
                                   price: hasBoth ? 'Included' : bundleRateText,
                                   unit: hasBoth ? 'in bundle' : unitSuffix,
                                   onTap: () => setState(
@@ -570,15 +572,25 @@ class _ListingPageState extends State<ListingPage> {
                                   selected: true,
                                   isParking: true,
                                   title: '${pk['label'] ?? 'Covered parking'}',
-                                  subtitle: pk['remaining_capacity'] != null
-                                      ? '${whole(pk['remaining_capacity'])} of ${whole(pk['capacity'])} bays remaining for chosen window'
-                                      : 'Capacity: ${whole(pk['capacity'])} pooled ${whole(pk['capacity']) == 1 ? 'bay' : 'bays'}',
+                                  subtitle: pk['open_for_interval'] == false
+                                      ? 'Closed or blocked for chosen window'
+                                      : pk['remaining_capacity'] != null
+                                          ? '${whole(pk['remaining_capacity'])} of ${whole(pk['capacity'])} bays remaining for chosen window'
+                                          : 'Capacity: ${whole(pk['capacity'])} pooled ${whole(pk['capacity']) == 1 ? 'bay' : 'bays'}',
                                   price: hasBoth ? 'Included' : bundleRateText,
                                   unit: hasBoth ? 'in bundle' : unitSuffix,
                                   onTap: () {},
                                 ),
                                 const SizedBox(height: 10),
                               ],
+                            ],
+                            if ([...chargers, ...parkings]
+                                .any((r) => r['open_for_interval'] == false)) ...[
+                              const Info(
+                                'This listing is closed or blacked out during the chosen time window. Pick an open time slot on the next screen.',
+                                warning: true,
+                              ),
+                              const SizedBox(height: 10),
                             ],
                             if ('${l['access_summary'] ?? l['description'] ?? ''}'
                                 .isNotEmpty)

@@ -36,7 +36,7 @@ def call(user,session,action,data,request=None):
 accounts=[provider]+consumers
 setup=[]
 for i,user in enumerate(accounts):
-    setup.append(f"insert into auth.users(id,aud,role,email,email_confirmed_at,raw_user_meta_data) values('{user}','authenticated','authenticated','concurrency-{i}@pnc-test.invalid',now(),'{{\"display_name\":\"Concurrency fixture\",\"terms_accepted\":true,\"terms_version\":\"2026-10-06\"}}');")
+    setup.append(f"insert into auth.users(id,aud,role,email,email_confirmed_at,raw_user_meta_data) values('{user}','authenticated','authenticated','concurrency-{i}@pnc-test.invalid',now(),'{{\"display_name\":\"Concurrency fixture\",\"terms_accepted\":true,\"terms_version\":\"2026-12-02\",\"privacy_version\":\"2026-12-02\"}}');")
 for user,session in [(provider,provider_session)]+list(zip(consumers,sessions)):
     setup.append(f"insert into auth.sessions(id,user_id,created_at,updated_at) values('{session}','{user}',now(),now());")
 for user,vehicle in zip(consumers,vehicles):
