@@ -173,36 +173,134 @@ begin
   perform private.audit_event(u,'account.data_export','account',u);
  when 'admin_dashboard' then
   perform private.require_admin();
-  result:=jsonb_build_object('providers',(select count(*) from private.provider_applications where status='pending'),'listings',(select count(*) from private.listing_revisions where status='pending'),
-   'appeals',(select count(*) from private.appeals where status='pending'),'cases',(select count(*) from private.cases where status in ('open','investigating')),
+  result:=jsonb_build_object(
+   'providers',(select count(*) from private.provider_applications where status='pending'),
+   'provider_resubmissions',(select count(*) from private.provider_applications where status='pending' and revision>1),
+   'listings',(select count(*) from private.listing_revisions where status='pending'),
+   'listing_revision_edits',(select count(*) from private.listing_revisions where status='pending' and version>1),
+   'appeals',(select count(*) from private.appeals where status='pending'),
+   'cases',(select count(*) from private.cases where status in ('open','investigating')),
+   'chat_reports_open',(select count(*) from private.cases where status in ('open','investigating') and entity_type in ('message','conversation')),
+   'review_reports_open',(select count(*) from private.cases where status in ('open','investigating') and entity_type='review'),
+   'completion_disputes_open',(select count(*) from private.cases where status in ('open','investigating') and entity_type='completion'),
    'payments',(select count(*) from private.payment_attempts where status in ('unknown','pending','initiated') and created_at<now()-interval '15 minutes'),
    'active_restrictions',(select count(*) from private.restrictions where active),
+   'approved_listings',(select count(*) from private.listings where approved_revision_id is not null and not archived),
+   'completed_bookings',(select count(*) from private.bookings where status='completed'),
    'total_bookings',(select count(*) from private.bookings),
    'active_bookings',(select count(*) from private.bookings where status in ('pending','confirmed','checked_in','in_progress','completion_pending')),
    'total_users',(select count(*) from private.profiles where account_state='active'),
    'suspended_users',(select count(distinct user_id) from private.restrictions where active and reason in ('suspension','provider_suspension')),
-   'payment_disagreements',(select count(*) from private.obligations where purpose='service' and private.direct_payment_status(consumer_confirmed,provider_confirmed)='disagreement'),
-   'awaiting_payment_confirmations',(select count(*) from private.obligations where purpose='service' and payment_mode='direct' and status='due'));
+   'payment_disagreements',(select count(*) from private.obligations where purpose='service' and payment_mode='direct' and private.direct_payment_status(consumer_confirmed,provider_confirmed)='disagreement' and admin_resolution is null),
+   'both_unpaid_count',(select count(*) from private.obligations where purpose='service' and payment_mode='direct' and private.direct_payment_status(consumer_confirmed,provider_confirmed)='both_report_unpaid'),
+   'confirmed_by_both_count',(select count(*) from private.obligations where purpose='service' and payment_mode='direct' and consumer_confirmed is true and provider_confirmed is true),
+   'confirmed_by_both_minor',(select coalesce(sum(amount_minor),0) from private.obligations where purpose='service' and payment_mode='direct' and consumer_confirmed is true and provider_confirmed is true),
+   'awaiting_payment_confirmations',(select count(*) from private.obligations where purpose='service' and payment_mode='direct' and private.direct_payment_status(consumer_confirmed,provider_confirmed) in ('awaiting_confirmations','consumer_reported_paid','provider_reported_received','one_reports_unpaid')));
+ when 'admin_priority_queue' then
+  perform private.require_admin();
+  with q as (
+   select o.id, o.booking_id entity_id, 'payment_disagreement' kind, 'Payment Disagreement' category,
+    coalesce(b.snapshot->'listing'->>'title','Booking')||' · PKR '||(o.amount_minor/100)||' · Consumer: '||case when o.consumer_confirmed is true then 'Yes' else 'No' end||' vs Provider: '||case when o.provider_confirmed is true then 'Yes' else 'No' end subject,
+    coalesce(o.provider_confirmed_at,o.consumer_confirmed_at,o.created_at) submitted_at, 'disagreement' status, 1 urgency
+   from private.obligations o left join private.bookings b on b.id=o.booking_id
+   where o.purpose='service' and o.payment_mode='direct' and private.direct_payment_status(o.consumer_confirmed,o.provider_confirmed)='disagreement' and o.admin_resolution is null
+   union all
+   select pa.id, pa.id entity_id, 'providers' kind, 'Provider KYC' category,
+    pa.legal_name||' ('||coalesce((select display_name from private.profiles where id=pa.user_id),'Applicant')||') · Rev '||pa.revision subject,
+    pa.updated_at submitted_at, pa.status, 2 urgency
+   from private.provider_applications pa where pa.status='pending'
+   union all
+   select lr.id, lr.id entity_id, 'listings' kind, 'Listing Review' category,
+    lr.title||' · '||initcap(replace(lr.service_type,'_',' '))||' (PKR '||(lr.rate_minor/100)||'/'||lr.unit_minutes||'m)' subject,
+    lr.created_at submitted_at, lr.status, 3 urgency
+   from private.listing_revisions lr where lr.status='pending'
+   union all
+   select ap.id, ap.id entity_id, 'appeals' kind, '3-Strike Appeal' category,
+    coalesce((select display_name from private.profiles where id=ap.user_id),'Consumer')||' · '||coalesce((select consecutive_strikes from private.profiles where id=ap.user_id),3)||'/3 Strikes · Booking restriction active' subject,
+    ap.created_at submitted_at, ap.status, 4 urgency
+   from private.appeals ap where ap.status='pending'
+   union all
+   select cs.id, cs.id entity_id, 'cases' kind,
+    case when cs.entity_type in ('message','conversation') then 'Chat Report' when cs.entity_type='completion' then 'Completion Dispute' when cs.entity_type='review' then 'Review Report' else 'Case Report' end category,
+    cs.category||' · '||coalesce((select display_name from private.profiles where id=cs.reporter_id),'User') subject,
+    cs.created_at submitted_at, cs.status, 5 urgency
+   from private.cases cs where cs.status in ('open','investigating')
+  )
+  select coalesce(jsonb_agg(to_jsonb(x) order by x.urgency, x.submitted_at desc),'[]'::jsonb) into result
+  from (select * from q order by urgency, submitted_at desc limit lim offset off) x;
+ when 'admin_payment_confirmations' then
+  perform private.require_admin();
+  select coalesce(jsonb_agg(to_jsonb(x) order by x.sort_rank, x.created_at desc),'[]'::jsonb) into result
+  from (
+   select o.id, o.booking_id, o.consumer_id, o.provider_id, o.amount_minor, o.currency, o.status,
+    o.consumer_confirmed, o.consumer_confirmed_at, o.consumer_payment_note,
+    o.provider_confirmed, o.provider_confirmed_at, o.provider_payment_note,
+    o.admin_resolution, o.admin_resolution_reason, o.admin_resolved_by, o.admin_resolved_at,
+    o.created_at,
+    private.direct_payment_status(o.consumer_confirmed,o.provider_confirmed) confirmation_status,
+    (select display_name from private.profiles where id=o.consumer_id) consumer_name,
+    (select display_name from private.profiles where id=o.provider_id) provider_name,
+    (select b.snapshot->'listing'->>'title' from private.bookings b where b.id=o.booking_id) listing_title,
+    (select b.completed_at from private.bookings b where b.id=o.booking_id) completed_at,
+    (select cs.id from private.cases cs where cs.entity_type in ('booking','payment') and cs.entity_id in (o.booking_id, o.id) and cs.status in ('open','investigating') order by cs.created_at desc limit 1) open_case_id,
+    coalesce((select jsonb_agg(to_jsonb(f)-'path') from private.files f join private.cases cs on cs.id=f.entity_id where f.entity_type='case' and f.removed_at is null and cs.entity_type in ('booking','payment') and cs.entity_id in (o.booking_id, o.id)),'[]'::jsonb) case_files,
+    case private.direct_payment_status(o.consumer_confirmed,o.provider_confirmed)
+     when 'disagreement' then 1 when 'both_report_unpaid' then 2 when 'one_reports_unpaid' then 3
+     when 'consumer_reported_paid' then 4 when 'provider_reported_received' then 5
+     when 'awaiting_confirmations' then 6 else 7 end sort_rank
+   from private.obligations o
+   where o.purpose='service' and o.payment_mode='direct'
+    and (coalesce(data->>'status','all')='all' or private.direct_payment_status(o.consumer_confirmed,o.provider_confirmed)=data->>'status')
+   order by sort_rank, o.created_at desc limit lim offset off
+  ) x;
  when 'admin_providers' then
-  perform private.require_admin(); select coalesce(jsonb_agg(to_jsonb(x)-'identity_number'-'permission_description'),'[]'::jsonb) into result
+  perform private.require_admin(); select coalesce(jsonb_agg(to_jsonb(x)-'identity_number'-'permission_description'||jsonb_build_object('display_name',(select display_name from private.profiles where id=x.user_id))),'[]'::jsonb) into result
   from (select * from private.provider_applications where coalesce(data->>'status','all')='all' or status=data->>'status' order by created_at desc limit lim offset off) x;
  when 'admin_provider' then
   perform private.require_admin(); reason:=private.check_text(data->>'purpose',5,500,'Review purpose');
-  select to_jsonb(a)||jsonb_build_object('files',coalesce((select jsonb_agg(to_jsonb(f)-'path') from private.files f where f.entity_type='provider' and f.entity_id=a.id and f.removed_at is null),'[]'::jsonb),
+  select to_jsonb(a)||jsonb_build_object(
+   'display_name',(select display_name from private.profiles where id=a.user_id),
+   'active_suspension_id',(select r.id from private.restrictions r where r.user_id=a.user_id and r.active and r.reason='provider_suspension' order by r.created_at desc limit 1),
+   'files',coalesce((select jsonb_agg(to_jsonb(f)-'path') from private.files f where f.entity_type='provider' and f.entity_id=a.id and f.removed_at is null),'[]'::jsonb),
    'revisions',coalesce((select jsonb_agg(to_jsonb(h) order by h.revision) from private.provider_application_revisions h where h.application_id=a.id),'[]'::jsonb)) into result from private.provider_applications a where a.id=target;
   perform private.audit_event(u,'provider.evidence_review','provider',target,jsonb_build_object('purpose',reason));
  when 'admin_listings' then
-  perform private.require_admin(); select coalesce(jsonb_agg(to_jsonb(x)-'location'||jsonb_build_object('owner_name',(select p.display_name from private.listings l join private.profiles p on p.id=l.owner_id where l.id=x.listing_id))),'[]'::jsonb) into result
+  perform private.require_admin(); select coalesce(jsonb_agg(to_jsonb(x)-'location'||jsonb_build_object(
+   'owner_name',(select p.display_name from private.listings l join private.profiles p on p.id=l.owner_id where l.id=x.listing_id),
+   'paused_by_owner',(select l.paused_by_owner from private.listings l where l.id=x.listing_id),
+   'listing_active',(select l.active from private.listings l where l.id=x.listing_id))),'[]'::jsonb) into result
   from (select * from private.listing_revisions where coalesce(data->>'status','all')='all' or status=data->>'status' order by created_at desc limit lim offset off) x;
  when 'admin_listing' then
-  perform private.require_admin(); select to_jsonb(r)-'location'||jsonb_build_object('latitude',extensions.st_y(r.location::extensions.geometry),'longitude',extensions.st_x(r.location::extensions.geometry),
+  perform private.require_admin(); select to_jsonb(r)-'location'||jsonb_build_object(
+   'latitude',extensions.st_y(r.location::extensions.geometry),'longitude',extensions.st_x(r.location::extensions.geometry),
+   'owner_name',(select p.display_name from private.listings l join private.profiles p on p.id=l.owner_id where l.id=r.listing_id),
+   'paused_by_owner',(select l.paused_by_owner from private.listings l where l.id=r.listing_id),
+   'listing_active',(select l.active from private.listings l where l.id=r.listing_id),
+   'listing_archived',(select l.archived from private.listings l where l.id=r.listing_id),
    'resources',(select jsonb_agg(to_jsonb(s)) from private.listing_resources q join private.resources s on s.id=q.resource_id where q.revision_id=r.id),
    'files',coalesce((select jsonb_agg(to_jsonb(f)-'path') from private.files f where f.entity_type='listing' and f.entity_id=r.id and f.removed_at is null),'[]'::jsonb)) into result from private.listing_revisions r where r.id=target;
- when 'admin_appeals' then perform private.require_admin(); select coalesce(jsonb_agg(to_jsonb(x)),'[]'::jsonb) into result from (select * from private.appeals where coalesce(data->>'status','all')='all' or status=data->>'status' order by created_at desc limit lim offset off) x;
+ when 'admin_appeals' then
+  perform private.require_admin();
+  select coalesce(jsonb_agg(to_jsonb(x)||jsonb_build_object(
+   'consumer_name',(select display_name from private.profiles where id=x.user_id),
+   'consecutive_strikes',(select consecutive_strikes from private.profiles where id=x.user_id),
+   'file_count',(select count(*) from private.files f where f.entity_type='appeal' and f.entity_id=x.id and f.removed_at is null))),'[]'::jsonb) into result
+  from (select * from private.appeals where coalesce(data->>'status','all')='all' or status=data->>'status' order by created_at desc limit lim offset off) x;
  when 'admin_appeal' then
-  perform private.require_admin(); select to_jsonb(a)||jsonb_build_object('restriction',(select to_jsonb(r) from private.restrictions r where r.id=a.restriction_id),
+  perform private.require_admin();
+  select to_jsonb(a)||jsonb_build_object(
+   'consumer_name',(select display_name from private.profiles where id=a.user_id),
+   'consecutive_strikes',(select consecutive_strikes from private.profiles where id=a.user_id),
+   'other_active_restrictions',(select count(*) from private.restrictions r2 where r2.user_id=a.user_id and r2.active and r2.reason<>'cancellation'),
+   'qualifying_cancellations',coalesce((select jsonb_agg(jsonb_build_object('id',b.id,'listing_title',b.snapshot->'listing'->>'title','updated_at',b.updated_at,'starts_at',b.starts_at,'reason',b.cancellation_reason) order by b.updated_at desc) from (select * from private.bookings where consumer_id=a.user_id and strike_applied order by updated_at desc limit 3) b),'[]'::jsonb),
+   'restriction',(select to_jsonb(r) from private.restrictions r where r.id=a.restriction_id),
    'files',coalesce((select jsonb_agg(to_jsonb(f)-'path') from private.files f where f.entity_type='appeal' and f.entity_id=a.id and f.removed_at is null),'[]'::jsonb)) into result from private.appeals a where a.id=target;
- when 'admin_cases' then perform private.require_admin(); select coalesce(jsonb_agg(to_jsonb(x)-'explanation'),'[]'::jsonb) into result from (select * from private.cases where coalesce(data->>'status','all')='all' or status=data->>'status' order by created_at desc limit lim offset off) x;
+ when 'admin_cases' then
+  perform private.require_admin();
+  select coalesce(jsonb_agg(to_jsonb(x)||jsonb_build_object(
+   'reporter_name',(select display_name from private.profiles where id=x.reporter_id),
+   'assigned_name',(select display_name from private.profiles where id=x.assigned_to))),'[]'::jsonb) into result
+  from (select * from private.cases where coalesce(data->>'status','all')='all' or status=data->>'status' order by created_at desc limit lim offset off) x;
  when 'admin_case' then
   perform private.require_admin(); reason:=private.check_text(data->>'purpose',5,500,'Review purpose');
   select * into cs from private.cases where id=target; if cs.id is null then raise exception 'CASE_NOT_FOUND: This case is unavailable.'; end if;
@@ -225,7 +323,18 @@ begin
   perform private.require_admin(); select to_jsonb(a)||jsonb_build_object('obligation',(select to_jsonb(o) from private.obligations o where o.id=a.obligation_id)) into result from private.payment_attempts a where a.id=target;
  when 'admin_policies' then perform private.require_admin(); select coalesce(jsonb_agg(to_jsonb(x)),'[]'::jsonb) into result from (select * from private.policy_versions order by revision desc limit lim offset off) x;
  when 'admin_audit' then
-  perform private.require_admin(); select coalesce(jsonb_agg(to_jsonb(x)),'[]'::jsonb) into result from (select * from private.audit a where (coalesce(data->>'action','')='' or a.action ilike '%'||left(data->>'action',100)||'%') and (not(data ? 'entity_id') or entity_id=(data->>'entity_id')::uuid) order by id desc limit lim offset off) x;
+  perform private.require_admin();
+  select coalesce(jsonb_agg(to_jsonb(x)||jsonb_build_object('actor_name',(select display_name from private.profiles where id=x.actor_id))),'[]'::jsonb) into result
+  from (
+   select * from private.audit a
+   where (coalesce(data->>'action','')=''
+    or a.action ilike '%'||left(data->>'action',100)||'%'
+    or a.correlation_id::text ilike '%'||left(data->>'action',100)||'%'
+    or coalesce(a.entity_id::text,'') ilike '%'||left(data->>'action',100)||'%'
+    or exists(select 1 from private.profiles pr where pr.id=a.actor_id and pr.display_name ilike '%'||left(data->>'action',100)||'%'))
+   and (not(data ? 'entity_id') or entity_id=(data->>'entity_id')::uuid)
+   order by id desc limit lim offset off
+  ) x;
  when 'admin_data_requests' then perform private.require_admin(); select coalesce(jsonb_agg(to_jsonb(x)),'[]'::jsonb) into result from (select * from private.data_requests order by created_at desc limit lim offset off) x;
  when 'admin_users' then
   perform private.require_admin(); select coalesce(jsonb_agg(jsonb_build_object('id',x.id,'display_name',x.display_name,'city',x.city,'account_state',x.account_state,'consecutive_strikes',x.consecutive_strikes,'is_provider',exists(select 1 from private.provider_applications a where a.user_id=x.id and status='approved'))),'[]'::jsonb) into result

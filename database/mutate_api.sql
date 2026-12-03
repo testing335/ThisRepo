@@ -309,6 +309,27 @@ begin
    perform private.notify(case when u=b.consumer_id then b.provider_id else b.consumer_id end,'payment','booking',b.id,'Payment confirmation update',case when u=b.consumer_id then 'The consumer updated their direct payment response. Confirm whether you received payment.' else 'The provider updated their receipt response. Confirm whether you paid directly.' end);
   end if;
   result:=(case when u=b.provider_id then to_jsonb(o) else to_jsonb(o)-'fee_basis_points' end)||jsonb_build_object('confirmation_status',private.direct_payment_status(o.consumer_confirmed,o.provider_confirmed),'booking_id',b.id);
+ when 'resolve_payment_confirmation_case' then
+  perform private.require_admin();
+  decision:=data->>'outcome';
+  if decision not in ('paid_verified','unpaid') then raise exception 'INVALID_DECISION: Choose paid_verified or unpaid.'; end if;
+  note:=private.check_text(data->>'reason',5,2000,'Resolution reason');
+  select * into o from private.obligations where id=coalesce((data->>'obligation_id')::uuid,target) and purpose='service' and payment_mode='direct' for update;
+  if o.id is null then raise exception 'OBLIGATION_NOT_FOUND: Direct-payment obligation not found.'; end if;
+  -- Preserve participant answers untouched; record separate administrative case outcome.
+  update private.obligations
+  set admin_resolution=decision,admin_resolution_reason=note,admin_resolved_by=u,admin_resolved_at=now()
+  where id=o.id returning * into o;
+  for cs in select * from private.cases where entity_type in ('booking','payment') and entity_id in (o.booking_id, o.id) and status in ('open','investigating') for update loop
+   update private.cases set status='resolved',assigned_to=u,resolution=note,resolved_at=now() where id=cs.id;
+   insert into private.case_events(case_id,actor_id,action,note) values(cs.id,u,'resolved','Payment confirmation case outcome: '||decision||' · '||note);
+  end loop;
+  perform private.audit_event(u,'payment.case_outcome_recorded','obligation',o.id,jsonb_build_object(
+   'booking_id',o.booking_id,'outcome',decision,'reason',note,
+   'consumer_confirmed',o.consumer_confirmed,'provider_confirmed',o.provider_confirmed));
+  perform private.notify(o.consumer_id,'payment','booking',o.booking_id,'Payment case reviewed','An administrator recorded a separate case outcome for this booking.');
+  perform private.notify(o.provider_id,'payment','booking',o.booking_id,'Payment case reviewed','An administrator recorded a separate case outcome for this booking.');
+  result:=to_jsonb(o)||jsonb_build_object('confirmation_status',private.direct_payment_status(o.consumer_confirmed,o.provider_confirmed));
  when 'submit_appeal' then
   select * into restriction from private.restrictions where id=(data->>'restriction_id')::uuid and user_id=u and active and reason='cancellation' for update;
   if restriction.id is null then raise exception 'RESTRICTION_NOT_FOUND: There is no active cancellation restriction to appeal.'; end if;

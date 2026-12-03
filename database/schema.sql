@@ -161,6 +161,9 @@ create table private.obligations (
  consumer_payment_note text check(consumer_payment_note is null or length(consumer_payment_note)<=200),
  provider_confirmed boolean, provider_confirmed_at timestamptz, provider_confirmed_by uuid references private.profiles(id),
  provider_payment_note text check(provider_payment_note is null or length(provider_payment_note)<=200),
+ admin_resolution text check(admin_resolution is null or admin_resolution in ('paid_verified','unpaid')),
+ admin_resolution_reason text check(admin_resolution_reason is null or length(admin_resolution_reason)<=2000),
+ admin_resolved_by uuid references private.profiles(id), admin_resolved_at timestamptz,
  status text not null default 'due' check(status in ('due','paid','waived','reversed')), paid_at timestamptz,
  created_at timestamptz not null default now(),
  check((purpose='service' and booking_id is not null and provider_id is not null and restriction_id is null) or

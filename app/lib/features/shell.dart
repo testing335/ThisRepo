@@ -167,40 +167,34 @@ class _ShellState extends State<Shell> {
       );
     }
 
+    // Admin Workspace — Dedicated 8-screen Administrator Operations Console
+    // (MFA Gate Page 1/8 + persistent desktop sidebar rail Pages 2–8).
+    if (c.workspace == 'admin') {
+      return Scaffold(
+        key: _scaffoldKey,
+        drawer: isRtl ? menuDrawer : null,
+        endDrawer: isRtl ? null : menuDrawer,
+        body: AdminGate(
+          child: AdminConsole(onOpenMenu: _openMenu),
+        ),
+      );
+    }
+
     // Provider Workspace (4 bottom tabs matching Provider PDF Pages 3, 9, 10:
-    // Dashboard, Requests, Earnings, Profile) & Admin Workspace!
-    final pages = switch (c.workspace) {
-      'provider' => [
-        ProviderDashboard(onOpenMenu: _openMenu),
-        const SafeArea(bottom: false, child: BookingsPage(provider: true)),
-        const SafeArea(bottom: false, child: EarningsPage()),
-        PublicProviderPage(id: c.userId ?? '', embedded: true),
-      ],
-      _ => const [
-        AdminDashboard(),
-        AdminQueues(),
-        AdminList(kind: 'cases'),
-        AdminSettings(),
-      ],
-    };
-    final labels = switch (c.workspace) {
-      'provider' => ['Dashboard', 'Requests', 'Earnings', 'Profile'],
-      _ => ['Overview', 'Queues', 'Cases', 'Settings'],
-    };
-    final icons = switch (c.workspace) {
-      'provider' => const [
-        Icons.home_outlined,
-        Icons.calendar_today_outlined,
-        Icons.attach_money_rounded,
-        Icons.person_outline_rounded,
-      ],
-      _ => const [
-        Icons.dashboard_outlined,
-        Icons.fact_check_outlined,
-        Icons.support_agent,
-        Icons.settings_outlined,
-      ],
-    };
+    // Dashboard, Requests, Earnings, Profile)
+    final pages = [
+      ProviderDashboard(onOpenMenu: _openMenu),
+      const SafeArea(bottom: false, child: BookingsPage(provider: true)),
+      const SafeArea(bottom: false, child: EarningsPage()),
+      PublicProviderPage(id: c.userId ?? '', embedded: true),
+    ];
+    final labels = ['Dashboard', 'Requests', 'Earnings', 'Profile'];
+    const icons = [
+      Icons.home_outlined,
+      Icons.calendar_today_outlined,
+      Icons.attach_money_rounded,
+      Icons.person_outline_rounded,
+    ];
 
     final content = IndexedStack(
       key: ValueKey(c.workspace),
@@ -210,8 +204,7 @@ class _ShellState extends State<Shell> {
           visited.contains(i) ? pages[i] : const SizedBox.shrink(),
       ],
     );
-    final workspaceBody =
-        c.workspace == 'admin' ? AdminGate(child: content) : content;
+    final workspaceBody = content;
 
     return PopScope(
       canPop: workspaceTabIndex == 0,
@@ -222,55 +215,8 @@ class _ShellState extends State<Shell> {
         key: _scaffoldKey,
         drawer: isRtl ? menuDrawer : null,
         endDrawer: isRtl ? null : menuDrawer,
-        body: c.workspace == 'provider'
-            ? workspaceBody
-            : SafeArea(
-                child: Column(
-                  children: [
-                    GuidedTopBar(
-                      onOpenMenu: _openMenu,
-                      center: Center(
-                        child: Text(
-                          l10n.adminWorkspace,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: Theme.of(context).textTheme.titleMedium,
-                        ),
-                      ),
-                    ),
-                    Expanded(
-                      child: LayoutBuilder(
-                        builder: (context, size) {
-                          if (size.maxWidth < 700) return workspaceBody;
-                          return Row(
-                            children: [
-                              NavigationRail(
-                                selectedIndex: workspaceTabIndex,
-                                onDestinationSelected: (v) => setState(() {
-                                  workspaceTabIndex = v;
-                                  visited.add(v);
-                                }),
-                                labelType: NavigationRailLabelType.all,
-                                destinations: List.generate(
-                                  labels.length,
-                                  (i) => NavigationRailDestination(
-                                    icon: Icon(icons[i]),
-                                    label: Text(labels[i]),
-                                  ),
-                                ),
-                              ),
-                              const VerticalDivider(width: 1),
-                              Expanded(child: workspaceBody),
-                            ],
-                          );
-                        },
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-        bottomNavigationBar: MediaQuery.sizeOf(context).width < 700
-            ? DecoratedBox(
+        body: workspaceBody,
+        bottomNavigationBar: DecoratedBox(
                 decoration: BoxDecoration(
                   border: Border(
                     top: BorderSide(
@@ -297,8 +243,7 @@ class _ShellState extends State<Shell> {
                     ),
                   ),
                 ),
-              )
-            : null,
+              ),
       ),
     );
   }

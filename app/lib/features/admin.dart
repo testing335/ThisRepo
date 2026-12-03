@@ -1,11 +1,19 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../core/domain.dart';
 import '../core/session.dart';
+import '../core/theme.dart';
+import '../shared/consumer.dart';
 import '../shared/widgets.dart';
 import '../shared/forms.dart';
+import 'admin_sections.dart';
 
+/// Page 1 / 8 — Admin Auth & MFA:
+/// Authorised desktop/responsive MFA verification screen matching the
+/// Administrator Operations Console PDF (Page 1/8).
 class AdminGate extends StatefulWidget {
   final Widget child;
   const AdminGate({super.key, required this.child});
@@ -18,237 +26,930 @@ class _AdminGateState extends State<AdminGate> {
   String? factor, secret;
   List<Json> factors = [];
   bool loaded = false;
+  Timer? _tick;
+  int _secondsLeft = 30 - (DateTime.now().second % 30);
+
+  @override
+  void initState() {
+    super.initState();
+    _tick = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (!mounted) return;
+      setState(() => _secondsLeft = 30 - (DateTime.now().second % 30));
+    });
+  }
+
   @override
   void dispose() {
+    _tick?.cancel();
     code.dispose();
     super.dispose();
   }
+
+  Widget _brandMark() => Container(
+    width: 44,
+    height: 44,
+    decoration: BoxDecoration(
+      color: PncPalette.emerald,
+      borderRadius: BorderRadius.circular(13),
+    ),
+    child: const Icon(
+      Icons.bolt_rounded,
+      color: Color(0xFF042214),
+      size: 26,
+    ),
+  );
+
+  Widget _featureCard(
+    BuildContext context, {
+    required String title,
+    required String body,
+    required Color accentColor,
+  }) => Container(
+    padding: const EdgeInsets.all(14),
+    decoration: BoxDecoration(
+      color: const Color(0xFF101C17),
+      borderRadius: BorderRadius.circular(14),
+      border: Border.all(color: const Color(0xFF1F332A)),
+    ),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          title,
+          style: TextStyle(
+            color: accentColor,
+            fontSize: 13,
+            fontWeight: FontWeight.w800,
+          ),
+        ),
+        const SizedBox(height: 5),
+        Text(
+          body,
+          style: const TextStyle(
+            color: Color(0xFF9EB3A8),
+            fontSize: 12,
+            height: 1.4,
+          ),
+        ),
+      ],
+    ),
+  );
 
   @override
   Widget build(BuildContext context) {
     final c = AppScope.of(context);
     final auth = c.api.client.auth;
     final assurance = auth.mfa.getAuthenticatorAssuranceLevel();
-    if ('${assurance.currentLevel}'.split('.').last == 'aal2')
+    if ('${assurance.currentLevel}'.split('.').last == 'aal2') {
       return widget.child;
-    return PageBody(
+    }
+    final email = auth.currentUser?.email ?? '${c.profile['display_name'] ?? 'admin@parkncharge.pk'}';
+    final digits = code.text.padRight(6, ' ').substring(0, 6);
+
+    final heroPanel = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(
-          'Administrator verification',
-          style: Theme.of(context).textTheme.headlineSmall,
-        ),
-        const Info(
-          'An authorised administrator role and a verified authenticator session are required for every administrative operation.',
-        ),
-        if (!loaded)
-          TaskButton(
-            label: 'Load my authenticators',
-            task: (_) async {
-              final result = await auth.mfa.listFactors();
-              if (mounted)
-                setState(() {
-                  factors = result.totp
-                      .map(
-                        (f) => {
-                          'id': f.id,
-                          'name': f.friendlyName ?? 'Authenticator',
-                        },
-                      )
-                      .toList();
-                  factor = factors.isEmpty ? null : '${factors.first['id']}';
-                  loaded = true;
-                });
-            },
-          ),
-        if (loaded && factors.isEmpty && secret == null)
-          TaskButton(
-            label: 'Set up an authenticator',
-            task: (_) async {
-              final result = await auth.mfa.enroll(
-                factorType: FactorType.totp,
-                friendlyName: 'Park N Charge administrator',
-              );
-              final totp = result.totp;
-              if (totp == null)
-                throw const FormatException(
-                  'Authenticator enrolment did not return a TOTP secret. Try again.',
-                );
-              if (mounted)
-                setState(() {
-                  factor = result.id;
-                  secret = totp.secret;
-                });
-            },
-          ),
-        if (factors.isNotEmpty)
-          DropdownButtonFormField<String>(
-            initialValue: factor,
-            decoration: const InputDecoration(labelText: 'Authenticator'),
-            items: factors
-                .map(
-                  (f) => DropdownMenuItem(
-                    value: '${f['id']}',
-                    child: Text('${f['name']}'),
+        Row(
+          children: [
+            _brandMark(),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  RichText(
+                    text: const TextSpan(
+                      style: TextStyle(
+                        fontSize: 20,
+                        fontWeight: FontWeight.w800,
+                        color: Colors.white,
+                      ),
+                      children: [
+                        TextSpan(text: 'Park '),
+                        TextSpan(
+                          text: "N' ",
+                          style: TextStyle(color: PncPalette.emerald),
+                        ),
+                        TextSpan(text: 'Charge'),
+                      ],
+                    ),
                   ),
-                )
-                .toList(),
-            onChanged: (v) => factor = v,
+                  const Text(
+                    'Administrator Operations Console · Lahore pilot · Staging',
+                    style: TextStyle(color: Color(0xFF8AA297), fontSize: 12),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 28),
+        const Text(
+          'Authorised governance for verification, moderation & case resolution.',
+          style: TextStyle(
+            color: Colors.white,
+            fontSize: 28,
+            fontWeight: FontWeight.w800,
+            height: 1.18,
+            letterSpacing: -0.6,
           ),
-        if (secret != null) ...[
-          const Info(
-            'Add a time-based authenticator entry using this secret. Keep it private. The secret disappears after successful verification.',
+        ),
+        const SizedBox(height: 14),
+        const Text(
+          'Restricted to role-assigned administrators. Every verification, listing approval, moderation action, and payment confirmation case decision is recorded in the append-only audit log.',
+          style: TextStyle(
+            color: Color(0xFF9EB3A8),
+            fontSize: 14,
+            height: 1.5,
           ),
-          SelectableText(secret!),
-        ],
-        if (factor != null) ...[
-          TextField(
-            controller: code,
-            keyboardType: TextInputType.number,
-            maxLength: 6,
-            decoration: const InputDecoration(
-              labelText: 'Six-digit authenticator code',
+        ),
+        const SizedBox(height: 22),
+        LayoutBuilder(
+          builder: (context, box) {
+            final cols = box.maxWidth >= 420 ? 2 : 1;
+            final tileW = (box.maxWidth - 12 * (cols - 1)) / cols;
+            return Wrap(
+              spacing: 12,
+              runSpacing: 12,
+              children: [
+                SizedBox(
+                  width: tileW,
+                  child: _featureCard(
+                    context,
+                    title: 'MFA Enforced',
+                    body: '6-digit authenticator code required on every admin sign-in',
+                    accentColor: PncPalette.emeraldBright,
+                  ),
+                ),
+                SizedBox(
+                  width: tileW,
+                  child: _featureCard(
+                    context,
+                    title: 'Server-Side RBAC',
+                    body: 'Admin privileges verified by backend on every action',
+                    accentColor: PncPalette.emeraldBright,
+                  ),
+                ),
+                SizedBox(
+                  width: tileW,
+                  child: _featureCard(
+                    context,
+                    title: 'Desktop Workspace',
+                    body: 'Chrome, Edge & Firefox desktop (1024–1920 px)',
+                    accentColor: const Color(0xFF60A5FA),
+                  ),
+                ),
+                SizedBox(
+                  width: tileW,
+                  child: _featureCard(
+                    context,
+                    title: 'Lahore pilot · Staging',
+                    body: 'Defence build · Isolated staging database & keys',
+                    accentColor: const Color(0xFFFBBF24),
+                  ),
+                ),
+              ],
+            );
+          },
+        ),
+      ],
+    );
+
+    final mfaCard = Container(
+      padding: const EdgeInsets.all(24),
+      decoration: BoxDecoration(
+        color: const Color(0xFF101C17),
+        borderRadius: BorderRadius.circular(22),
+        border: Border.all(color: const Color(0xFF21372D)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Wrap(
+            spacing: 8,
+            runSpacing: 6,
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              const Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Administrator Sign-In',
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontSize: 20,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                  SizedBox(height: 2),
+                  Text(
+                    'Step 2 of 2 · Authenticator Verification',
+                    style: TextStyle(color: Color(0xFF8AA297), fontSize: 12.5),
+                  ),
+                ],
+              ),
+              const PncBadgePill('Staging', tone: PncTone.amber),
+            ],
+          ),
+          const SizedBox(height: 18),
+          const Text(
+            'Admin account',
+            style: TextStyle(color: Color(0xFF8AA297), fontSize: 12),
+          ),
+          const SizedBox(height: 6),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            decoration: BoxDecoration(
+              color: const Color(0xFF0A1410),
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: const Color(0xFF20352B)),
+            ),
+            child: Wrap(
+              spacing: 8,
+              runSpacing: 4,
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                Text(
+                  email,
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontWeight: FontWeight.w600,
+                    fontSize: 13.5,
+                  ),
+                ),
+                const Text(
+                  'Password verified ✓',
+                  style: TextStyle(
+                    color: PncPalette.emeraldBright,
+                    fontWeight: FontWeight.w700,
+                    fontSize: 12,
+                  ),
+                ),
+              ],
             ),
           ),
-          TaskButton(
-            label: 'Verify administrator session',
-            task: (_) async {
-              if (!RegExp(r'^\d{6}$').hasMatch(code.text))
-                throw const FormatException('Enter a six-digit code.');
-              await auth.mfa.challengeAndVerify(
-                factorId: factor!,
-                code: code.text,
-              );
-              code.clear();
-              secret = null;
-              await c.refresh();
-              if (mounted) setState(() {});
-            },
+          const SizedBox(height: 16),
+          if (!loaded)
+            TaskButton(
+              label: 'Load my authenticators',
+              task: (_) async {
+                final result = await auth.mfa.listFactors();
+                if (mounted) {
+                  setState(() {
+                    factors = result.totp
+                        .map(
+                          (f) => {
+                            'id': f.id,
+                            'name': f.friendlyName ?? 'Authenticator',
+                          },
+                        )
+                        .toList();
+                    factor = factors.isEmpty ? null : '${factors.first['id']}';
+                    loaded = true;
+                  });
+                }
+              },
+            ),
+          if (loaded && factors.isEmpty && secret == null)
+            TaskButton(
+              label: 'Set up an authenticator',
+              task: (_) async {
+                final result = await auth.mfa.enroll(
+                  factorType: FactorType.totp,
+                  friendlyName: 'Park N Charge administrator',
+                );
+                final totp = result.totp;
+                if (totp == null) {
+                  throw const FormatException(
+                    'Authenticator enrolment did not return a TOTP secret. Try again.',
+                  );
+                }
+                if (mounted) {
+                  setState(() {
+                    factor = result.id;
+                    secret = totp.secret;
+                  });
+                }
+              },
+            ),
+          if (factors.isNotEmpty) ...[
+            DropdownButtonFormField<String>(
+              initialValue: factor,
+              dropdownColor: const Color(0xFF101C17),
+              style: const TextStyle(color: Colors.white),
+              decoration: const InputDecoration(
+                labelText: 'Authenticator',
+                labelStyle: TextStyle(color: Color(0xFF9EB3A8)),
+              ),
+              items: factors
+                  .map(
+                    (f) => DropdownMenuItem(
+                      value: '${f['id']}',
+                      child: Text('${f['name']}'),
+                    ),
+                  )
+                  .toList(),
+              onChanged: (v) => factor = v,
+            ),
+            const SizedBox(height: 14),
+          ],
+          if (secret != null) ...[
+            const Info(
+              'Add a time-based authenticator entry using this secret. Keep it private. The secret disappears after successful verification.',
+            ),
+            const SizedBox(height: 8),
+            SelectableText(
+              secret!,
+              style: const TextStyle(
+                color: PncPalette.emeraldBright,
+                fontFamily: 'monospace',
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            const SizedBox(height: 14),
+          ],
+          if (factor != null) ...[
+            Wrap(
+              spacing: 8,
+              runSpacing: 4,
+              alignment: WrapAlignment.spaceBetween,
+              children: [
+                const Text(
+                  'Enter 6-digit authenticator code',
+                  style: TextStyle(color: Color(0xFF9EB3A8), fontSize: 12.5),
+                ),
+                Text(
+                  'Expires in ${_secondsLeft}s',
+                  style: const TextStyle(
+                    color: PncPalette.emeraldBright,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                for (var i = 0; i < 6; i++) ...[
+                  Expanded(
+                    child: Container(
+                      height: 48,
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF0A1410),
+                        borderRadius: BorderRadius.circular(11),
+                        border: Border.all(
+                          color: digits[i] != ' '
+                              ? PncPalette.emerald
+                              : const Color(0xFF243B30),
+                          width: digits[i] != ' ' ? 1.5 : 1,
+                        ),
+                      ),
+                      child: Text(
+                        digits[i],
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 20,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    ),
+                  ),
+                  if (i < 5) const SizedBox(width: 8),
+                ],
+              ],
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: code,
+              keyboardType: TextInputType.number,
+              maxLength: 6,
+              style: const TextStyle(color: Colors.white),
+              onChanged: (_) => setState(() {}),
+              decoration: const InputDecoration(
+                labelText: 'Six-digit authenticator code',
+                labelStyle: TextStyle(color: Color(0xFF9EB3A8)),
+                counterStyle: TextStyle(color: Color(0xFF8AA297)),
+              ),
+            ),
+            const SizedBox(height: 8),
+            TaskButton(
+              label: 'Verify MFA & open workspace',
+              task: (_) async {
+                if (!RegExp(r'^\d{6}$').hasMatch(code.text)) {
+                  throw const FormatException('Enter a six-digit code.');
+                }
+                await auth.mfa.challengeAndVerify(
+                  factorId: factor!,
+                  code: code.text,
+                );
+                code.clear();
+                secret = null;
+                await c.refresh();
+                if (mounted) setState(() {});
+              },
+            ),
+          ],
+          const SizedBox(height: 14),
+          const Wrap(
+            spacing: 8,
+            runSpacing: 4,
+            alignment: WrapAlignment.spaceBetween,
+            children: [
+              Text(
+                'Rate-limited login protection active',
+                style: TextStyle(color: Color(0xFF7B9488), fontSize: 11.5),
+              ),
+              Text(
+                'Lahore pilot · Staging',
+                style: TextStyle(color: Color(0xFF7B9488), fontSize: 11.5),
+              ),
+            ],
           ),
         ],
-      ],
+      ),
+    );
+
+    return Container(
+      decoration: const BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [Color(0xFF061710), Color(0xFF0A1410), Color(0xFF08110E)],
+        ),
+      ),
+      child: SafeArea(
+        child: LayoutBuilder(
+          builder: (context, box) {
+            final wide = box.maxWidth >= 860;
+            return SingleChildScrollView(
+              padding: EdgeInsets.all(wide ? 36 : 18),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 6,
+                      ),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF101C17),
+                        borderRadius: BorderRadius.circular(999),
+                        border: Border.all(color: const Color(0xFF21372D)),
+                      ),
+                      child: const Text(
+                        '1 / 8 · ADMIN AUTH & MFA',
+                        style: TextStyle(
+                          color: Color(0xFF9EB3A8),
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: 0.5,
+                        ),
+                      ),
+                    ),
+                  ),
+                  SizedBox(height: wide ? 28 : 16),
+                  if (wide)
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.center,
+                      children: [
+                        Expanded(flex: 6, child: heroPanel),
+                        const SizedBox(width: 36),
+                        Expanded(flex: 5, child: mfaCard),
+                      ],
+                    )
+                  else ...[
+                    heroPanel,
+                    const SizedBox(height: 20),
+                    mfaCard,
+                  ],
+                ],
+              ),
+            );
+          },
+        ),
+      ),
     );
   }
 }
 
-/// Admin Workspace matching Screen 12 of the reference design:
-/// Clean 2-column square white tile grid with outline icons, bold titles,
-/// and direct navigation to each administrative tool.
-class AdminDashboard extends StatelessWidget {
-  const AdminDashboard({super.key});
-  @override
-  Widget build(BuildContext context) => QueryView(
-    action: 'admin_dashboard',
-    builder: (context, v) {
-      final d = object(v);
-      final t = Theme.of(context);
-      final tiles = [
-        (
-          icon: Icons.people_outline_rounded,
-          title: 'Providers & listings',
-          subtitle:
-              'Pending reviews (${whole(d['providers']) + whole(d['listings'])})',
-          page: const AdminQueues(),
-        ),
-        (
-          icon: Icons.assessment_outlined,
-          title: 'Reports & disputes',
-          subtitle: 'Open cases (${d['cases'] ?? 0})',
-          page: const AdminList(kind: 'cases'),
-        ),
-        (
-          icon: Icons.manage_accounts_outlined,
-          title: 'Users',
-          subtitle:
-              'Active accounts (${d['total_users'] ?? 0}) · suspend/manage',
-          page: const AdminList(kind: 'users'),
-        ),
-        (
-          icon: Icons.gavel_rounded,
-          title: 'Restrictions',
-          subtitle: 'Active suspensions (${d['active_restrictions'] ?? 0})',
-          page: const AdminList(kind: 'restrictions'),
-        ),
-        (
-          icon: Icons.bar_chart_rounded,
-          title: 'Analytics',
-          subtitle:
-              '${d['total_bookings'] ?? 0} bookings · ${d['payment_disagreements'] ?? 0} disagreements',
-          page: const MetricsPage(),
-        ),
-        (
-          icon: Icons.settings_outlined,
-          title: 'Settings',
-          subtitle: 'Policies, audit & data requests',
-          page: const AdminSettings(),
-        ),
-      ];
+/// Full 8-screen Administrator Operations Console matching the Admin PDF
+/// (Pages 2–8) with persistent desktop sidebar rail and responsive mobile layout.
+class AdminConsole extends StatefulWidget {
+  final VoidCallback? onOpenMenu;
+  final AdminSection initialSection;
 
-      return PageBody(
-        children: [
-          Text('Admin Workspace', style: t.textTheme.headlineMedium),
-          LayoutBuilder(
-            builder: (context, box) {
-              final columns = box.maxWidth >= 330 &&
-                      MediaQuery.textScalerOf(context).scale(14) <= 21
-                  ? 2
-                  : 1;
-              final width = (box.maxWidth - 12 * (columns - 1)) / columns;
-              return Wrap(
-                spacing: 12,
-                runSpacing: 12,
-                children: [
-                  for (final tile in tiles)
-                    SizedBox(
-                      width: width,
-                      child: Card(
-                        clipBehavior: Clip.antiAlias,
-                        child: InkWell(
-                          onTap: () => openPage<void>(
-                            context,
-                            Scaffold(
-                              appBar: AppBar(title: Text(tile.title)),
-                              body: tile.page,
-                            ),
-                          ),
-                          child: Padding(
-                            padding: const EdgeInsets.all(18),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Icon(
-                                  tile.icon,
-                                  size: 26,
-                                  color: t.colorScheme.onSurface,
+  const AdminConsole({
+    super.key,
+    this.onOpenMenu,
+    this.initialSection = AdminSection.priorityQueues,
+  });
+
+  @override
+  State<AdminConsole> createState() => _AdminConsoleState();
+}
+
+class _AdminConsoleState extends State<AdminConsole> {
+  late AdminSection _section;
+  String? _selectedId;
+
+  @override
+  void initState() {
+    super.initState();
+    _section = widget.initialSection;
+  }
+
+  void _navigate(AdminSection next, {String? selectId}) {
+    setState(() {
+      _section = next;
+      _selectedId = selectId;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = AppScope.of(context);
+    final t = Theme.of(context);
+    final dark = t.brightness == Brightness.dark;
+    final accent = PncAccentTheme.of(context);
+
+    return QueryView(
+      action: 'admin_dashboard',
+      builder: (context, value) {
+        final d = object(value);
+        final providers = whole(d['providers']);
+        final listings = whole(d['listings']);
+        final appeals = whole(d['appeals']);
+        final cases = whole(d['cases']);
+        final disagreements = whole(d['payment_disagreements']);
+        final totalPriority =
+            providers + listings + appeals + cases + disagreements;
+
+        final navItems = <(AdminSection, String, int?, bool)>[
+          (AdminSection.priorityQueues, 'Priority Queues', totalPriority, false),
+          (AdminSection.providerKyc, 'Provider KYC', providers, false),
+          (AdminSection.listingReviews, 'Listing Reviews', listings, false),
+          (AdminSection.appealsStrikes, 'Appeals & Strikes', appeals, false),
+          (AdminSection.reportsModeration, 'Reports & Moderation', cases, false),
+          (
+            AdminSection.paymentConfirmations,
+            'Payment Confirmations',
+            disagreements,
+            true,
+          ),
+          (AdminSection.policies, 'Policies (v1.0)', null, false),
+          (AdminSection.auditExports, 'Audit & Exports', null, false),
+        ];
+
+        final activeContent = switch (_section) {
+          AdminSection.priorityQueues => AdminPriorityQueuesView(
+            dashboard: d,
+            onNavigate: _navigate,
+          ),
+          AdminSection.providerKyc => AdminProviderKycView(
+            initialId: _selectedId,
+          ),
+          AdminSection.listingReviews => AdminListingReviewsView(
+            initialId: _selectedId,
+          ),
+          AdminSection.appealsStrikes => AdminAppealsView(
+            initialId: _selectedId,
+          ),
+          AdminSection.reportsModeration => AdminModerationView(
+            dashboard: d,
+            initialId: _selectedId,
+            onNavigate: _navigate,
+          ),
+          AdminSection.paymentConfirmations => AdminPaymentConfirmationsView(
+            dashboard: d,
+            initialId: _selectedId,
+          ),
+          AdminSection.policies => const PolicyPage(embedded: true),
+          AdminSection.auditExports => AdminAuditMetricsView(dashboard: d),
+        };
+
+        final adminLabel =
+            '${c.profile['display_name'] ?? 'Admin #${identifier(c.userId)}'}';
+
+        Widget buildSidebar({bool inDrawer = false}) => Container(
+          width: 248,
+          decoration: BoxDecoration(
+            color: dark ? const Color(0xFF0A1210) : Colors.white,
+            border: inDrawer
+                ? null
+                : Border(right: BorderSide(color: accent.hairline)),
+          ),
+          child: SafeArea(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 16, 16, 14),
+                  child: Row(
+                    children: [
+                      Container(
+                        width: 34,
+                        height: 34,
+                        decoration: BoxDecoration(
+                          color: PncPalette.emerald,
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: const Icon(
+                          Icons.bolt_rounded,
+                          color: Color(0xFF042214),
+                          size: 20,
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            RichText(
+                              text: TextSpan(
+                                style: t.textTheme.titleSmall?.copyWith(
+                                  fontWeight: FontWeight.w800,
                                 ),
-                                const SizedBox(height: 16),
-                                Text(
-                                  tile.title,
-                                  style: t.textTheme.titleSmall?.copyWith(
-                                    fontWeight: FontWeight.w700,
+                                children: const [
+                                  TextSpan(text: 'Park '),
+                                  TextSpan(
+                                    text: "N' ",
+                                    style: TextStyle(color: PncPalette.emerald),
                                   ),
-                                ),
-                                const SizedBox(height: 3),
-                                Text(
-                                  tile.subtitle,
-                                  style: t.textTheme.bodySmall,
-                                ),
-                              ],
+                                  TextSpan(text: 'Charge'),
+                                ],
+                              ),
+                            ),
+                            Text(
+                              'Admin Console',
+                              style: t.textTheme.labelSmall,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                Divider(height: 1, color: accent.hairline),
+                Expanded(
+                  child: ListView(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 10,
+                    ),
+                    children: [
+                      for (final (sec, title, count, urgent) in navItems)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 4),
+                          child: _AdminSidebarTile(
+                            title: title,
+                            count: count,
+                            urgent: urgent,
+                            selected: _section == sec,
+                            onTap: () {
+                              _navigate(sec);
+                              if (inDrawer) Navigator.of(context).pop();
+                            },
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: accent.groupedSurface,
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(color: accent.hairline),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    adminLabel,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: t.textTheme.labelLarge?.copyWith(
+                                      fontWeight: FontWeight.w800,
+                                    ),
+                                  ),
+                                  Text(
+                                    'Lahore pilot · Staging',
+                                    style: t.textTheme.labelSmall,
+                                  ),
+                                ],
+                              ),
+                            ),
+                            if (widget.onOpenMenu != null)
+                              IconButton(
+                                tooltip: 'Account & workspace menu',
+                                icon: const Icon(Icons.menu_rounded, size: 18),
+                                onPressed: () {
+                                  if (inDrawer) Navigator.of(context).pop();
+                                  widget.onOpenMenu?.call();
+                                },
+                              ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+
+        return LayoutBuilder(
+          builder: (context, box) {
+            final desktop = box.maxWidth >= 900;
+            if (desktop) {
+              return Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  buildSidebar(),
+                  Expanded(child: activeContent),
+                ],
+              );
+            }
+            return SafeArea(
+              child: Column(
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(12, 8, 12, 6),
+                    child: Row(
+                      children: [
+                        Container(
+                          width: 30,
+                          height: 30,
+                          decoration: BoxDecoration(
+                            color: PncPalette.emerald,
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: const Icon(
+                            Icons.bolt_rounded,
+                            color: Color(0xFF042214),
+                            size: 18,
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            'Admin Console',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: t.textTheme.titleMedium?.copyWith(
+                              fontWeight: FontWeight.w800,
                             ),
                           ),
                         ),
-                      ),
+                        if (widget.onOpenMenu != null)
+                          PncPillMenuButton(onPressed: widget.onOpenMenu!),
+                      ],
                     ),
+                  ),
+                  SizedBox(
+                    height: 44,
+                    child: ListView(
+                      scrollDirection: Axis.horizontal,
+                      padding: const EdgeInsets.symmetric(horizontal: 12),
+                      children: [
+                        for (final (sec, title, count, urgent) in navItems)
+                          Padding(
+                            padding: const EdgeInsets.only(right: 6),
+                            child: ChoiceChip(
+                              selected: _section == sec,
+                              label: Text(
+                                count != null && count > 0
+                                    ? '$title ($count)'
+                                    : title,
+                                style: TextStyle(
+                                  fontWeight: FontWeight.w700,
+                                  color: urgent && (count ?? 0) > 0 && _section != sec
+                                      ? PncPalette.redInk
+                                      : null,
+                                ),
+                              ),
+                              onSelected: (_) => _navigate(sec),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                  Divider(height: 1, color: accent.hairline),
+                  Expanded(child: activeContent),
                 ],
-              );
-            },
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
+}
+
+class _AdminSidebarTile extends StatelessWidget {
+  final String title;
+  final int? count;
+  final bool urgent;
+  final bool selected;
+  final VoidCallback onTap;
+
+  const _AdminSidebarTile({
+    required this.title,
+    required this.count,
+    required this.urgent,
+    required this.selected,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Theme.of(context);
+    final dark = t.brightness == Brightness.dark;
+    final bg = selected
+        ? (dark ? PncPalette.emeraldSoftDark : PncPalette.ink)
+        : Colors.transparent;
+    final fg = selected
+        ? (dark ? PncPalette.emeraldBright : Colors.white)
+        : t.colorScheme.onSurface;
+    final badgeBg = urgent && (count ?? 0) > 0
+        ? const Color(0xFFEF4444)
+        : selected
+            ? PncPalette.emerald
+            : PncAccentTheme.of(context).groupedSurface;
+    final badgeFg = urgent && (count ?? 0) > 0
+        ? Colors.white
+        : selected
+            ? const Color(0xFF042214)
+            : t.colorScheme.onSurfaceVariant;
+
+    return Material(
+      color: bg,
+      borderRadius: BorderRadius.circular(12),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(12),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: t.textTheme.bodyMedium?.copyWith(
+                    color: fg,
+                    fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
+                  ),
+                ),
+              ),
+              if (count != null)
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 2,
+                  ),
+                  decoration: BoxDecoration(
+                    color: badgeBg,
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                  child: Text(
+                    '$count',
+                    style: TextStyle(
+                      color: badgeFg,
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ),
+            ],
           ),
-          const Info(
-            'Provider approval and listing approval are independent. Sensitive evidence views and administrative decisions are recorded in the audit trail.',
-          ),
-        ],
-      );
-    },
-  );
+        ),
+      ),
+    );
+  }
+}
+
+/// Public AdminDashboard entry point (mounts the full 8-screen AdminConsole).
+class AdminDashboard extends StatelessWidget {
+  const AdminDashboard({super.key});
+  @override
+  Widget build(BuildContext context) => const AdminConsole();
 }
 
 class AdminQueues extends StatelessWidget {
@@ -874,17 +1575,17 @@ class AdminSettings extends StatelessWidget {
 }
 
 class PolicyPage extends StatelessWidget {
-  const PolicyPage({super.key});
+  final bool embedded;
+  const PolicyPage({super.key, this.embedded = false});
   @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Operational policy')),
-    body: QueryView(
+  Widget build(BuildContext context) {
+    final content = QueryView(
       action: 'admin_policies',
       builder: (context, value) {
         final policies = records(value);
         final latest = policies.isEmpty ? <String, dynamic>{} : policies.first;
         final initial = <String, dynamic>{
-          'fee_basis_points': 500,
+          'fee_basis_points': 0,
           'hold_minutes': 30,
           'holds_enabled': true,
           'reminder_minutes': 30,
@@ -905,8 +1606,15 @@ class PolicyPage extends StatelessWidget {
         };
         return PageBody(
           children: [
+            if (embedded)
+              AdminHeaderBar(
+                title: 'Operational Policies',
+                subtitle:
+                    'Versioned booking, retention, strike & direct-payment rules (immutable once approved)',
+                pageBadge: 'POLICIES (v${latest['revision'] ?? 1})',
+              ),
             const Info(
-              'The service owner authorised initial defaults of a 5% provider fee and PKR 200 cancellation fine. Approve a new version to change them. Existing bookings and issued fines retain their accepted policy.',
+              'Approve a new policy version to update operational settings. Existing bookings and issued restrictions retain their accepted policy snapshot.',
             ),
             OutlinedButton(
               onPressed: () => openPage<void>(
@@ -1049,8 +1757,14 @@ class PolicyPage extends StatelessWidget {
           ],
         );
       },
-    ),
-  );
+    );
+    return embedded
+        ? content
+        : Scaffold(
+            appBar: AppBar(title: const Text('Operational policy')),
+            body: content,
+          );
+  }
 }
 
 class MetricsPage extends StatefulWidget {
